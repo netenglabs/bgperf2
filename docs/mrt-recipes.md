@@ -35,6 +35,35 @@ topology parameters are not the expected exported set size. Role ASNs must
 differ from each other and every selected source ASN. Verify role ASNs against
 the actual input paths separately if an artificial own-AS loop is unwanted.
 
+For a peer-count study beyond the number of recorded views, the distinct
+`bgperf2/mrt-session-workload/v1alpha1` workload schema uses the same fields but
+permits 1–1,024 ordered sessions and repeated source indexes. Copies of an index
+must retain identical ASNs and offered counts. Each list position becomes its
+own generator container, local address, BGP session and offering witness. Source
+attributes remain unchanged, apart from the existing next-hop-self rewrite;
+copies add sessions and alternative paths, not independently recorded Internet
+views. All other workload, input, final-set and health checks remain in force.
+The original schema still refuses duplicates and more than 128 views.
+
+Prepare repeated workloads without Docker or traffic:
+
+```sh
+venv/bin/python scripts/scale_mrt_workload.py \
+  --workload /absolute/ten-view-profile.json --workload-sha256 SOURCE_SHA256 \
+  --peers 10 50 100 200 500 --output-dir /absolute/fresh-peer-study
+```
+
+Counts must repeat whole ordered source cycles, preserving the complete source
+mix and declared observer prefix union at every point. Routes per peer are never
+divided by the number of sessions. The command verifies the source workload
+hash, emits ordinary MRT specs and a `selection.json` hash/size ledger, and
+refuses an existing output directory. Partial publications remain retained.
+It neither reads the MRT input nor qualifies the source fleet at the requested
+scale. The existing worker verifies the exact input at execution. Use the emitted
+path/hash and peer count with native bench/batch as usual; select hardware,
+deadlines and exploratory/repeated points separately. The 1,024-session schema
+bound is an apparatus bound, never a measured daemon limit.
+
 `expected_prefixes` is an explicit, unique, lexically sorted list of canonical
 IPv4 networks (1–5 million), not just a count or digest. It is carried with the
 recipe into the portable result package. It cannot exceed the sum of declared

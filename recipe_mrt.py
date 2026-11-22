@@ -13,6 +13,8 @@ import recipes
 
 SCHEMA = 'bgperf2/mrt-recipe/v1alpha1'
 SPEC_SCHEMA = 'bgperf2/mrt-workload/v1alpha1'
+SESSION_SPEC_SCHEMA = 'bgperf2/mrt-session-workload/v1alpha1'
+MAX_SESSIONS = 1024
 MAX_PREFIXES = 5_000_000
 
 
@@ -23,7 +25,8 @@ def selected(document):
 def validate_spec(spec, resolved):
     recipes._keys(spec, ('schema', 'input', 'peers', 'target_asn', 'observer_asn',
                          'expected_prefixes', 'expectation_description'), where='mrt')
-    recipes._same(spec['schema'], SPEC_SCHEMA, 'mrt.schema')
+    recipes._choice(spec['schema'], (SPEC_SCHEMA, SESSION_SPEC_SCHEMA), 'mrt.schema')
+    repeated = spec['schema'] == SESSION_SPEC_SCHEMA
     source = spec['input']
     recipes._keys(source, ('path', 'bytes', 'sha256'), where='mrt.input')
     path = Path(recipes._text(source['path'], 'mrt.input.path'))
@@ -41,16 +44,19 @@ def validate_spec(spec, resolved):
     if spec['target_asn'] == spec['observer_asn']:
         raise recipes.ContractError('mrt role ASNs must differ')
     peers = spec['peers']
-    if not isinstance(peers, list) or not 1 <= len(peers) <= 128:
-        raise recipes.ContractError('mrt.peers: 1–128 ordered peers required')
-    indexes = set()
+    limit = MAX_SESSIONS if repeated else 128
+    if not isinstance(peers, list) or not 1 <= len(peers) <= limit:
+        raise recipes.ContractError(f'mrt.peers: 1–{limit} ordered peers required')
+    indexes = {}
     for peer in peers:
         recipes._keys(peer, ('index', 'asn', 'prefixes'), where='mrt.peer')
         for name in ('index', 'asn', 'prefixes'):
             recipes._integer(peer[name], 'mrt.peer.' + name, 0 if name == 'index' else 1)
-        if peer['index'] >= 4096 or peer['index'] in indexes:
+        if peer['index'] >= 4096 or (not repeated and peer['index'] in indexes):
             raise recipes.ContractError('mrt peer indexes must be unique and below 4096')
-        indexes.add(peer['index'])
+        if peer['index'] in indexes and indexes[peer['index']] != peer:
+            raise recipes.ContractError('Repeated MRT source index must retain identical ASN and offered count')
+        indexes[peer['index']] = peer
         if peer['asn'] >= 2**32 or peer['asn'] in (spec['target_asn'], spec['observer_asn']):
             raise recipes.ContractError('mrt source ASN must fit four bytes and differ from role ASNs')
         if peer['prefixes'] > MAX_PREFIXES:

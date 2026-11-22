@@ -24,6 +24,7 @@ decisions in force are in [engine decisions](decisions.md).
 
 | Plan | Status | Next | Blocked on |
 | --- | --- | --- | --- |
+| [Full-table peer scaling](plans/full-table-peer-scaling.md) | selected | Add explicit repeated-view workloads and validate distinct-session replay. | none for local development |
 | [Maghemite receive readiness](plans/maghemite-receive-readiness.md) | paused | Decide whether to design receive-side loading beyond the 4,096-prefix synthetic ceiling, or close the plan into the recipe guide. | Operator selection of a larger receive-side workload |
 | [Exact-prefix maintainer workflow](plans/prefix-maintainer-workflow.md) | paused | Decide whether the completed FRR correctness-localization case satisfies the remaining localization step, then close or rescope. | Operator decision; the upstream BIRD investigation it excludes is paused |
 | [Upstream BIRD correctness screening](plans/upstream-bird-correctness-screening.md) | paused | If resumed, resolve the issue 436 evidence limit or select another documented BIRD fix with a supported trigger and witness. | Operator decision to resume |

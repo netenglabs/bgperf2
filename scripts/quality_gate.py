@@ -30,7 +30,7 @@ def local_docker_environment():
     return env
 
 
-def guard():
+def guard_locks():
     # Check operator-owned descriptors, including inherited locks whose
     # original owner exited. Marker existence alone says nothing about flock.
     Path('/proc/locks').read_text()  # Linux lock visibility is required.
@@ -60,6 +60,10 @@ def guard():
                     continue
         except FileNotFoundError:
             continue
+
+
+def guard():
+    guard_locks()
     host = os.environ.get('DOCKER_HOST', 'unix:///var/run/docker.sock')
     if not host.startswith('unix://'):
         raise ValueError('Quality gates require a local unix:// DOCKER_HOST')
@@ -101,12 +105,16 @@ def push_ranges(stream):
 
 def main():
     if len(sys.argv) < 2:
-        raise ValueError('Usage: quality_gate.py validate|pre-commit|pre-push|--guard-only')
+        raise ValueError('Usage: quality_gate.py validate|pre-commit|pre-push|--guard-only|--locks-only')
     mode = sys.argv[1]
-    if mode not in ('validate', 'pre-commit', 'pre-push', '--guard-only'):
+    if mode not in ('validate', 'pre-commit', 'pre-push', '--guard-only', '--locks-only'):
         raise ValueError('Unknown gate ' + mode)
-    guard()
     if mode == '--guard-only':
+        guard()
+        return
+    # Pure development checks respect reservations, not global container state.
+    guard_locks()
+    if mode == '--locks-only':
         return
     ranges = list(push_ranges(sys.stdin)) if mode == 'pre-push' else []
     git('diff', '--check')

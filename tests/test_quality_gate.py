@@ -20,7 +20,7 @@ def uncached_gate_commands(monkeypatch):
                         gate.command(*args, env=env))
 
 
-def test_running_measurement_refuses(monkeypatch):
+def test_explicit_idle_guard_refuses_running_containers(monkeypatch):
     monkeypatch.setattr(gate.Path, 'read_text', lambda self: '')
     monkeypatch.setattr(gate.Path, 'glob', lambda self, pattern: [])
     monkeypatch.setattr(gate, 'command', lambda *a, **kw: subprocess.CompletedProcess(a, 0, 'bgperf_bird_target\n'))
@@ -94,7 +94,7 @@ def test_push_ranges_new_update_delete(monkeypatch):
 
 
 def test_failed_suite_stops_gate(monkeypatch):
-    monkeypatch.setattr(gate, 'guard', lambda: None)
+    monkeypatch.setattr(gate, 'guard_locks', lambda: None)
     monkeypatch.setattr(gate, 'git', lambda *a: '')
     monkeypatch.setattr(sys, 'argv', ['gate', 'pre-commit'])
     calls = []
@@ -121,7 +121,7 @@ def test_docker_context_cannot_redirect_sink(monkeypatch):
     (' M module.py', 'head', 'clean working'),
 ])
 def test_push_refuses_untested_code(monkeypatch, dirty, tip, message):
-    monkeypatch.setattr(gate, 'guard', lambda: None)
+    monkeypatch.setattr(gate, 'guard_locks', lambda: None)
     monkeypatch.setattr(sys, 'argv', ['gate', 'pre-push'])
     monkeypatch.setattr(sys, 'stdin', io.StringIO('refs/heads/a '+tip+' refs/heads/a old\n'))
     def git(*args):
@@ -137,7 +137,7 @@ def test_push_refuses_untested_code(monkeypatch, dirty, tip, message):
 
 
 def test_pure_suite_clears_optional_engine_binding(monkeypatch):
-    monkeypatch.setattr(gate, 'guard', lambda: None)
+    monkeypatch.setattr(gate, 'guard_locks', lambda: None)
     monkeypatch.setattr(gate, 'git', lambda *a: '')
     monkeypatch.setattr(sys, 'argv', ['gate', 'pre-commit'])
     monkeypatch.setenv('BGPERF_ENGINE_ROOT', '/explicit/engine')
@@ -149,3 +149,73 @@ def test_pure_suite_clears_optional_engine_binding(monkeypatch):
     gate.main()
     assert len(environments) == 1
     assert 'BGPERF_ENGINE_ROOT' not in environments[0]
+
+
+@pytest.mark.parametrize('mode', ['pre-commit', 'pre-push'])
+def test_git_checks_do_not_require_docker_or_a_global_container_idle_state(monkeypatch, mode):
+    monkeypatch.setattr(gate.Path, 'read_text', lambda self: '')
+    monkeypatch.setattr(gate.Path, 'glob', lambda self, pattern: [])
+    monkeypatch.setattr(gate, 'guard', lambda: pytest.fail('called the Docker idle guard'))
+    monkeypatch.setattr(gate, 'git', lambda *args: '')
+    monkeypatch.setattr(sys, 'argv', ['gate', mode])
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(''))
+    monkeypatch.setenv('DOCKER_HOST', 'ssh://must-not-be-contacted')
+    commands = []
+    def run(*args, **kwargs):
+        assert args[0] != 'docker', 'pure Git checks contacted Docker'
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, '')
+    monkeypatch.setattr(gate, 'command', run)
+    gate.main()
+    assert any('pytest' in args for args in commands)
+
+
+@pytest.mark.parametrize('lock', ['batch-driver.lock', '.bgperf-measurement.lock', '.native-batch.lock'])
+def test_git_checks_still_respect_held_measurement_reservations(monkeypatch, lock):
+    monkeypatch.setattr(gate.Path, 'glob', lambda self, pattern: [Path('/proc/123')])
+    monkeypatch.setattr(gate.Path, 'stat', lambda self: type('Stat', (), {'st_uid': gate.os.getuid()})())
+    monkeypatch.setattr(gate.Path, 'read_text', lambda self: 'lock: 1: FLOCK ADVISORY WRITE 123 00:01:123 0 EOF\n')
+    monkeypatch.setattr(gate.Path, 'iterdir', lambda self: [self / '9'])
+    monkeypatch.setattr(gate.os, 'readlink', lambda path: '/any/results/' + lock)
+    monkeypatch.setattr(sys, 'argv', ['gate', 'pre-commit'])
+    monkeypatch.setattr(gate, 'command', lambda *a, **kw: pytest.fail('ran a check during a reserved measurement'))
+    with pytest.raises(ValueError, match='held batch lock'):
+        gate.main()
+
+
+def test_unlocked_measurement_descriptor_does_not_block_git_checks(monkeypatch):
+    monkeypatch.setattr(gate.Path, 'glob', lambda self, pattern: [Path('/proc/123')])
+    monkeypatch.setattr(gate.Path, 'stat', lambda self: type('Stat', (), {'st_uid': gate.os.getuid()})())
+    monkeypatch.setattr(gate.Path, 'read_text', lambda self: 'pos: 0\nflags: 0100002\n')
+    monkeypatch.setattr(gate.Path, 'iterdir', lambda self: [self / '9'])
+    monkeypatch.setattr(gate.os, 'readlink', lambda path: '/any/results/.bgperf-measurement.lock')
+    monkeypatch.setattr(gate, 'git', lambda *args: '')
+    monkeypatch.setattr(sys, 'argv', ['gate', 'pre-commit'])
+    calls = []
+    monkeypatch.setattr(gate, 'command', lambda *args, **kw: calls.append(args))
+    gate.main()
+    assert any('pytest' in args for args in calls)
+
+
+def test_bootstrap_uses_reservations_without_contacting_docker(monkeypatch, tmp_path):
+    spec = importlib.util.spec_from_file_location('bootstrap_under_test', ROOT / 'scripts/bootstrap.py')
+    bootstrap = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bootstrap)
+    environment = tmp_path / 'venv'
+    environment.mkdir()
+    (environment / 'pyvenv.cfg').write_text('include-system-site-packages = false\n')
+    python = environment / 'python'
+    python.touch()
+    lock = tmp_path / 'requirements.lock'
+    lock.write_text('')
+    monkeypatch.setattr(bootstrap, 'ROOT', tmp_path)
+    monkeypatch.setattr(bootstrap, 'LOCK', lock)
+    monkeypatch.setattr(bootstrap, 'PYTHON', python)
+    monkeypatch.setattr(bootstrap, 'pins', lambda text: {})
+    monkeypatch.setattr(bootstrap, 'verify', lambda: None)
+    monkeypatch.setattr(bootstrap, 'run', lambda *args, **kw: subprocess.CompletedProcess(args, 0, '3 14\n'))
+    monkeypatch.setattr(sys, 'argv', ['bootstrap', '--check'])
+    commands = []
+    monkeypatch.setattr(bootstrap.subprocess, 'run', lambda args, **kw: commands.append(args))
+    bootstrap.main()
+    assert len(commands) == 1 and commands[0][-1] == '--locks-only'

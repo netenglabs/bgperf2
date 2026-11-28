@@ -65,14 +65,22 @@ access, or a separately supplied cache of the matching wheels.
 the prepare/review/validate workflow. Hooks reuse successful exact-state checks
 for at most 24 hours; guard, environment and push-safety checks remain fresh.
 
-The guard requires readable Linux procfs and a reachable local Docker daemon,
-even though the Python suite itself does not use Docker.
+Ordinary Git checks and environment bootstrap require readable Linux procfs
+and refuse an actively held measurement reservation. They do not inspect Docker,
+require a Docker daemon, or treat another agent's running containers as a
+measurement reservation. Stale lock files and unlocked descriptors do not block.
 
-If Docker inspection fails, the guard retains the last 2,000 characters of its
+The explicit idle check (`scripts/quality_gate.py --guard-only`) additionally
+checks for running `bgperf_` containers and requires reachable local Docker.
+Measurement admission and Docker-dependent checks retain that stricter check.
+`--locks-only` checks reservations without contacting Docker. No containers are
+stopped or removed by either check.
+
+If the explicit idle check fails Docker inspection, it retains the last 2,000 characters of its
 diagnostic and stops before installation or tests. A socket permission denial
 can mean the current execution sandbox cannot reach Docker even when host-side
 commands work. For a sandboxed coding agent, request approved host execution
-for the complete Docker-dependent bootstrap/check/hook command, including its
+for the complete Docker-dependent operation, including its
 child processes. Check the reported cause first: an unavailable daemon and a
 permission denial require different remedies. Neither a refusal nor a generic
 nonzero exit establishes host load or a broken Python environment. Keep the
@@ -93,8 +101,8 @@ Pre-push requires every non-deletion tip to be the checked-out HEAD, with a clea
 tree and index, including untracked files, so tests cover the pushed code. Whitespace checks cover
 current edits, preserving historical fixture whitespace. Unknown remote objects
 refuse change selection: fetch them explicitly before retrying. Deletion-only
-pushes still run the suite. Only local Unix Docker sockets are used; remote
-Docker contexts are ignored. Hooks do not launch benchmarks or authorize pushes.
+pushes still run the suite. Docker-dependent checks use only local Unix
+sockets and ignore remote Docker contexts. Hooks do not launch benchmarks or authorize pushes.
 
 Linked worktrees also require their own bootstrapped venv. Install hooks with
 bootstrap in every clone; Git does not enable them on clone.
@@ -108,8 +116,8 @@ The [quality workflow](../.github/workflows/quality.yml) defines the engine's
 checks for pushes, pull requests and manual dispatch on a standard GitHub-hosted
 Ubuntu 24.04 runner. Once published, it uses the existing Python 3.14 bootstrap
 to install hashed wheels, verify the locked inventory/freeze, run `pip check`,
-enable hooks and run the Docker-free suite. The runner must have a reachable
-local Docker daemon for the bootstrap's normal idle guard. There is no separate
+enable hooks and run the Docker-free suite. The runner needs readable Linux procfs for reservation checks;
+Docker-dependent sink checks additionally need a local Docker daemon. There is no separate
 CI Python installation script, and the pip download cache is keyed by the lock;
 each job creates a fresh venv.
 

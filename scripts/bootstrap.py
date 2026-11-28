@@ -79,7 +79,7 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
     subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/quality_gate.py'),
-                    '--guard-only'], cwd=ROOT, check=True)
+                    '--locks-only'], cwd=ROOT, check=True)
     environment = ROOT / 'venv'
     existing = environment.exists()
     if not existing:

@@ -91,6 +91,12 @@ with recorded background activity; none is a performance or hardware result.
   except `community`/`last` (11 s) and 7 s for BIRD's matching cell. That is
   one run per cell, not a performance result. The policy-loaded refusal and the
   count guard's withholding were not exercised live.
+- FRR 10.7.0 `as-path` scaling (2026-11-28): the same workload at `/24` with
+  `first` and `last` at 250, 500, 1,000 and 2,000 rules. All nine cells
+  delivered exactly the expected count. `last` went 26, 80, 279 and 1,275 s
+  while `first` stayed at about 4 s, about `N²`. FRR's source accounts for it:
+  every `match as-path` finds its list by a linear name scan. One run per cell;
+  details in [workload controls](invariants/workload-controls.md).
 
 ## Not qualified
 

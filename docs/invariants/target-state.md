@@ -4,7 +4,7 @@ The per-daemon `get_neighbors_state` wart, the table witness, and the delivery m
 
 **Read this before editing:** `run_lifecycle.py` (run orchestration), `bgperf2.py` (the monitor poll), `base.py` (`Target.sample_target_state()`), `frr.py`, `frr_compiled.py`, `bird.py`, `gobgp.py`, `measurements.py` (`target_table_section()`, `delivery_metrics()`)
 `rustbgpd.py` supplies accepted-prefix-only neighbor observations.
-`holo.py` maps native Adj-RIB-In pre/post-policy counts without a best-path witness.
+`holo.py` withholds intrusive native Adj-RIB-In pre/post-policy polling; see below.
 `zebra_rs.py` exposes only the native pre-policy Adj-RIB-In snapshot.
 `bio_routing.py` declares neighbor prefix observations unavailable in the selected service.
 `maghemite.py` withholds the selected source's declared but unupdated prefix atomics.
@@ -269,3 +269,15 @@ backed-out rules, both of which decided from the samples in hand.
 Campaign MRT acceptance rules moved with the checker to the optional private
 [research analysis contracts](https://github.com/jopietsch/second-looks-lab-research/blob/main/bgp/2026/docs/analysis-contracts.md).
 Engine delivery measurements and their refusal rules remain above.
+
+## Holo neighbor polling cost
+
+The pinned Holo 0.9 native neighbor-state query computes Adj-RIB counters through
+RIB traversal for each neighbor ([source at the tested revision](https://github.com/holo-routing/holo/blob/947daeb2811b0cb90f457458f35c3b1a3c989b6b/holo-bgp/src/northbound/state.rs#L175)). A full-table twenty-peer diagnostic CPU sample put over 99% of
+sampled cycles in northbound state generation and its AdjRib BTreeMap lookups.
+Polling repeatedly, including requests whose clients time out, can starve BGP
+processing and produce zero-export noncompletion. The adapter therefore returns
+empty observations instead of issuing these queries during benchmarks. It does
+not report zero routes or invent an alternative target witness. Completion uses
+the normal observer checkpoint, complete offering and longer stability window.
+Per-peer target receipt and delivery timings remain unavailable.

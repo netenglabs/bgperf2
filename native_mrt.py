@@ -75,7 +75,9 @@ def workload(path, digest, neighbors, per_peer):
 def validate(args):
     if getattr(args, 'exploratory', None) is not None and type(args.exploratory) is not bool:
         raise ValueError('Exploratory mode must be a boolean')
-    if (args.file or args.repeat or args.tester_type != 'bgpdump2' or args.monitor != 'sink'
+    reference = bool(getattr(args, 'exploratory', False)) and args.monitor == 'gobgp'
+    if (args.file or args.repeat or args.tester_type != 'bgpdump2'
+            or (args.monitor != 'sink' and not reference)
             or getattr(args, 'receivers', 0) or getattr(args, 'churn_prefixes', 0)
             or getattr(args, 'policy_reload_blocks', 0) or args.filter_test):
         raise ValueError('Exact MRT requires generated fresh bgpdump2/sink transit without extra workloads')
@@ -287,7 +289,7 @@ def _bench(engine, selected):
     runtime.TARGET_CLASSES = dict(engine.TARGET_CLASSES)
     runtime.TARGET_CLASSES[args.target] = selected_adapter(engine.TARGET_CLASSES[args.target],args.image,attempt)
     runtime.MONITOR_CLASSES = dict(engine.MONITOR_CLASSES)
-    runtime.MONITOR_CLASSES['sink'] = selected_adapter(engine.MONITOR_CLASSES['sink'],args.observer_image,attempt,observer=True)
+    runtime.MONITOR_CLASSES[args.monitor] = selected_adapter(engine.MONITOR_CLASSES[args.monitor],args.observer_image,attempt,observer=args.monitor == 'sink')
     if is_mrt:
         from bgpdump2 import Bgpdump2Tester
         fixed = mrt.adapter(selected_adapter(Bgpdump2Tester,args.generator_image,attempt),document)
@@ -352,10 +354,17 @@ def _bench(engine, selected):
         receipt['row']=row
         observation_check = True
         journal.note('prefix_capture_started')
-        capture=prefixes.capture(work/'monitor'/prefixes.SOCKET_NAME,document)
-        engine.atomic_write_json(str(work/'observer-prefixes.json'),capture)
-        identity=prefixes.inspect(capture,document)
-        receipt['identity']=identity
+        if args.monitor == 'sink':
+            capture=prefixes.capture(work/'monitor'/prefixes.SOCKET_NAME,document)
+            engine.atomic_write_json(str(work/'observer-prefixes.json'),capture)
+            identity=prefixes.inspect(capture,document)
+            receipt['identity']=identity
+        else:
+            # Reference observer: counts can diagnose completion but cannot
+            # establish prefix identity. Never manufacture missing-prefix data.
+            identity=None
+            receipt['observer_validation']='count-only'
+            receipt['warnings']=['GoBGP reference observer: prefix identity unchecked']
         event_path=Path(args.results_dir)/(engine.bench_output_prefix(args)+'.events.json')
         events=recipes.read_document(event_path)
         receipt['offering']=(offering(events['events'],spec,attempt) if is_mrt else
@@ -366,12 +375,12 @@ def _bench(engine, selected):
             receipt['input_after']=mrt.verify_input(document)
             journal.note('input_after_verified')
         observation_check = True
-        mismatch = (identity['missing_count'] or identity['unexpected_count']
+        mismatch = ((identity is not None and (identity['missing_count'] or identity['unexpected_count']))
                     or row[6] != prefixes.expected_count(document))
         if engine.row_failed(row) or row[20] or row[21]:
             raise ValueError('Native MRT completion/identity/generator health failed')
         if mismatch:
-            if not (exploratory and relative_prefix_warning(row, identity, prefixes.expected_count(document))):
+            if not (exploratory and identity is not None and relative_prefix_warning(row, identity, prefixes.expected_count(document))):
                 raise ValueError('Native MRT completion/identity/generator health failed')
             warning = 'prefix difference: missing ' + str(identity['missing_count'])
             receipt['warnings'] = [warning]

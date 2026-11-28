@@ -133,3 +133,11 @@ def test_version_parser_uses_daemon_banner(tmp_path, monkeypatch, banner, valid)
     monkeypatch.setattr(base.Container, 'exec_version_cmd', lambda *args, **kwargs: banner)
     observed = target.version_string()
     assert observed == banner if valid else observed.startswith('UNKNOWN')
+
+
+def test_benchmark_does_not_poll_expensive_neighbor_rib_counters(tmp_path, monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError('benchmark must not issue Holo northbound state queries')
+    monkeypatch.setattr(base.dckr, 'exec_create', unexpected)
+    target = HoloTarget(str(tmp_path), {})
+    assert target.get_neighbors_state() == ({}, {})

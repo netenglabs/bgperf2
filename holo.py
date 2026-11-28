@@ -6,7 +6,7 @@ import re
 
 import toml
 
-from base import Container, Target, VersionUnavailable, decode_cli_output, dckr
+from base import Container, Target, VersionUnavailable
 
 
 class HoloNeighborReadError(RuntimeError):
@@ -169,8 +169,9 @@ wait "$daemon_pid"
 '''
 
     def get_neighbors_state(self):
-        request = json.dumps({'type': 'STATE', 'encoding': 'JSON', 'path': PROTOCOL_PATH + '/ietf-bgp:bgp/neighbors'})
-        command = self.GRPC + ['-max-time', '5', '-d', request, self.ADDRESS, 'holo.Northbound/Get']
-        executable = dckr.exec_create(container=self.name, cmd=command)
-        raw = dckr.exec_start(executable['Id'], stream=False, detach=False)
-        return neighbor_counts(decode_cli_output(raw, container=self.name, cmd=command))
+        # Holo 0.9 computes neighbor Adj-RIB counters by walking the RIB.
+        # Repeated northbound Get requests dominate CPU at full-table scale
+        # and starve BGP processing, even after the client times out.
+        # Withhold this intrusive witness: completion uses the observer and
+        # complete generator offering, with the longer one-witness window.
+        return {}, {}

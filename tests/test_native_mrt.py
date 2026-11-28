@@ -54,10 +54,12 @@ def test_fixed_offering_requires_one_complete_attempt_bound_witness_per_peer(tmp
 @pytest.mark.parametrize('failure',[False,True])
 @pytest.mark.parametrize('reserved',[False,True])
 @pytest.mark.parametrize('storage_failure',[False,True])
-@pytest.mark.parametrize('exploratory',[False,True])
-def test_native_bench_calls_lifecycle_directly_captures_afterward_and_cleans(tmp_path,monkeypatch,failure,reserved,storage_failure,exploratory):
+@pytest.mark.parametrize('monitor,exploratory',[('sink',False),('sink',True),('gobgp',True)])
+def test_native_bench_calls_lifecycle_directly_captures_afterward_and_cleans(tmp_path,monkeypatch,failure,reserved,storage_failure,monitor,exploratory):
     args,spec=fixture(tmp_path);order=[]
     args.exploratory=exploratory
+    args.monitor=monitor
+    failure = failure and monitor == 'sink'
     if reserved:
         args.native_attempt_id='bgperf_bench_'+'a'*32
         args.native_durable=True
@@ -78,7 +80,7 @@ def test_native_bench_calls_lifecycle_directly_captures_afterward_and_cleans(tmp
         if reserved:assert actual.bench_name==args.native_attempt_id
         assert actual.mrt_file==spec['input']['path']
         assert runtime.TARGET_CLASSES['bird'].require_image()==args.image
-        assert runtime.MONITOR_CLASSES['sink'].require_image()==args.observer_image
+        assert runtime.MONITOR_CLASSES[monitor].require_image()==args.observer_image
         created.extend(dict(Id=str(i),Names=['/'+actual.bench_name+'_'+str(i)]) for i in range(3))
         order.append('lifecycle')
         count=spec['peers'][0]['prefixes']
@@ -96,7 +98,9 @@ def test_native_bench_calls_lifecycle_directly_captures_afterward_and_cleans(tmp
         result=native.bench(engine,args)
         assert result[6]==len(spec['expected_prefixes'])
         assert engine.row_failed(result)==failure
-    assert order==['lifecycle','capture']
+    assert order==(['lifecycle','capture'] if monitor == 'sink' else ['lifecycle'])
+    if monitor == 'gobgp':
+        assert receipt_count_only(Path(args.results_dir))
     receipt=json.loads(next(Path(args.results_dir).glob('*.mrt.json')).read_text())
     assert receipt['status']==('failed' if failure or reserved and storage_failure else 'completed')
     if reserved and not storage_failure:assert receipt['storage_flushed'] is True
@@ -187,3 +191,16 @@ def test_relative_performance_keeps_small_export_difference_as_warning(
     identity = dict(missing_count=missing, unexpected_count=unexpected,
                     observed_count=observed)
     assert native.relative_prefix_warning(row, identity, expected) is warns
+
+
+def receipt_count_only(root):
+    receipt=json.loads(next(root.glob('*.mrt.json')).read_text())
+    return (receipt['observer_validation']=='count-only' and 'identity' not in receipt
+            and receipt['warnings']==['GoBGP reference observer: prefix identity unchecked'])
+
+
+def test_gobgp_reference_requires_exploratory(tmp_path):
+    args,_=fixture(tmp_path);args.monitor='gobgp'
+    with pytest.raises(ValueError):native.validate(args)
+    args.exploratory=True
+    native.validate(args)

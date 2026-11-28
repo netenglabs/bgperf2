@@ -124,3 +124,16 @@ CSV flags column names the difference. This is a relative-performance observatio
 not exact-prefix correctness qualification. It lets a small, repeatable export
 policy difference remain visible without stopping that daemon's peer ladder.
 Strict native cells and old results retain their existing exact-identity rules.
+
+### Reference observer
+
+For an explicitly exploratory observer comparison, `--monitor gobgp` accepts
+its immutable `--observer-image` with the same fixed MRT injector and workload.
+The receipt says `observer_validation: count-only` and warns that prefix identity
+is unchecked; it does not create an exact-prefix snapshot. Strict MRT still
+requires the sink. Do not pool timings across observer types.
+
+Holo benchmarks withhold target-side neighbor counters because its native
+query traverses the RIB and can dominate full-table processing. The observer
+and complete source offering still determine completion; per-peer target
+receipt is unavailable, as explained in [target observations](invariants/target-state.md#holo-neighbor-polling-cost).

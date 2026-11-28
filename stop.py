@@ -83,3 +83,68 @@ class StopSignal:
         '''
         if self._event.is_set():
             raise StopRequested(self.reason)
+
+
+class CellCancelled(StopRequested):
+    '''One batch cell was cancelled by its supervisor; the batch continues.
+
+    Raised only after the cell's owned cleanup finished and its receipt was
+    written as stopped. Nothing about the cancelled cell is recorded as done.
+    '''
+
+
+class CellStop:
+    '''The process stop, or a supervisor cancel of this one cell.
+
+    The cancel is a file the supervisor writes in the cell's control directory.
+    A process stop always wins and keeps its own reason, so a SIGTERM during a
+    cancelled cell still ends the batch.
+    '''
+
+    def __init__(self, process, path, attempt_id):
+        self.process = process
+        self.path = path
+        self.attempt_id = attempt_id
+        self.local = StopSignal()
+
+    def _poll(self):
+        if not self.local.is_set() and self.path.is_file():
+            import json
+            try:
+                value = json.loads(self.path.read_text())
+            except (OSError, ValueError):
+                value = None
+            if (not isinstance(value, dict) or value.get('attempt_id') != self.attempt_id
+                    or not isinstance(value.get('reason'), str)):
+                self.local.request('Invalid native cell cancel request')
+            else:
+                self.local.request(value['reason'])
+
+    @property
+    def cancelled(self):
+        self._poll()
+        return self.local.is_set() and not self.process.is_set()
+
+    def is_set(self):
+        self._poll()
+        return self.process.is_set() or self.local.is_set()
+
+    @property
+    def reason(self):
+        return self.process.reason if self.process.is_set() else self.local.reason
+
+    def request(self, reason):
+        return self.local.request(reason)
+
+    def wait(self, timeout=None):
+        import time
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while not self.is_set():
+            if deadline is not None and time.monotonic() >= deadline:
+                return False
+            time.sleep(.1)
+        return True
+
+    def raise_if_set(self):
+        if self.is_set():
+            raise StopRequested(self.reason)

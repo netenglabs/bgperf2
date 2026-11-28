@@ -856,18 +856,18 @@ def test_a_run_that_never_peered_does_not_blame_the_generators():
     assert 'offering' not in t.fail_msg
 
 
-@pytest.mark.parametrize('seconds', [True, 0, 14, 121, 120.0, float('inf'), None])
+@pytest.mark.parametrize('seconds', [True, 0, 14, 601, 120.0, float('inf'), None])
 def test_zero_route_startup_allowance_is_bounded(seconds):
     with pytest.raises(ValueError, match='startup allowance'):
         ConvergenceTracker(zero_route_startup_seconds=seconds)
 
 
 def test_explicit_startup_allowance_never_converges_zero_and_expires():
-    tracker = ConvergenceTracker(zero_route_startup_seconds=120)
+    tracker = ConvergenceTracker(zero_route_startup_seconds=600)
     tracker.note_neighbors_checkpoint()
-    for second in range(1, 121):
+    for second in range(1, 601):
         assert tracker.update(second, 0, 1, 1, False) == tracker.CONTINUE
-    assert tracker.update(121, 0, 1, 1, False) == tracker.FAILED
+    assert tracker.update(601, 0, 1, 1, False) == tracker.FAILED
 
 
 def test_explicit_startup_allowance_accepts_late_positive_delivery():

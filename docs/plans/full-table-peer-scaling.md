@@ -1,9 +1,9 @@
 # Repeated-view full-table peer scaling
 
-Status: selected implementation and local validation
+Status: repeated-view implementation validated; exploratory execution selected
 Strand: 6 — test capabilities; measurements remain strand 3
 Updated: 2026-11-21
-Next: add explicit repeated-view workloads, offline scaling and a small real replay check
+Next: validate explicit exploratory startup and failed-observation continuation, then run a freshly selected fifty-peer reference
 Blocked on: none for development; full-table batch selection remains with the consuming study
 Done when: a maintained command expands a hash-bound source workload to hundreds of distinct sessions, checks preserve per-session offering and exact prefix identity, and a local small replay is recorded
 
@@ -32,3 +32,12 @@ Do not extrapolate that functional check to hundreds-peer source capacity.
 The research selection owns peer ladder, resource allocation, exploratory versus
 repeated points, deadlines and capacity interpretation. This change supplies a
 workload, not automatic maximum discovery or a new performance verdict.
+
+The four-session replay and six ten-peer CPU observations passed. The first
+fifty-peer original remained unqualified after the default 15-second startup
+rule and a host CPU stop. Under new user authorization, an opt-in exploratory
+native MRT target uses the existing 600-second startup allowance and returns
+finished audit failures as FAILED rows after cleanup. Strict defaults and all
+closed originals remain unchanged. The lab observes interference/paging rather
+than terminating these new exploratory observations. Input integrity, actual
+noncompletion, safe cleanup and finite deadlines remain explicit.

@@ -44,3 +44,32 @@ class TestTheReasonIsRecordedOnce:
         stop.request('SIGTERM')
         t.join(5)
         assert seen == ['SIGTERM']
+
+
+class TestCellStop:
+    """A supervisor cancel stops one cell; a process stop still wins."""
+
+    def _stop(self, tmp_path):
+        from stop import CellStop
+        return CellStop(StopSignal(), tmp_path / 'cancel.json', 'bgperf_bench_' + 'a' * 32)
+
+    def test_unset_until_the_cancel_file_appears(self, tmp_path):
+        stop = self._stop(tmp_path)
+        assert not stop.is_set() and not stop.cancelled
+        (tmp_path / 'cancel.json').write_text(
+            '{"attempt_id": "bgperf_bench_' + 'a' * 32 + '", "reason": "cell_deadline"}')
+        assert stop.is_set() and stop.cancelled and stop.reason == 'cell_deadline'
+        with pytest.raises(StopRequested):
+            stop.raise_if_set()
+
+    def test_a_process_stop_is_not_a_cell_cancel(self, tmp_path):
+        stop = self._stop(tmp_path)
+        (tmp_path / 'cancel.json').write_text(
+            '{"attempt_id": "bgperf_bench_' + 'a' * 32 + '", "reason": "cell_deadline"}')
+        stop.process.request('SIGTERM')
+        assert stop.is_set() and not stop.cancelled and stop.reason == 'SIGTERM'
+
+    def test_a_foreign_cancel_still_stops_with_its_own_reason(self, tmp_path):
+        stop = self._stop(tmp_path)
+        (tmp_path / 'cancel.json').write_text('{"attempt_id": "other", "reason": "x"}')
+        assert stop.cancelled and stop.reason == 'Invalid native cell cancel request'

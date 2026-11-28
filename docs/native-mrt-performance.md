@@ -92,3 +92,35 @@ swap and campaign limits while one engine batch process runs. Keep analysis,
 rendering, builds and tests off an active measurement host. Admission and the
 finite run budget belong to that supervisor; they are not inferred from a
 successful timing or a snapshot taken before measurement.
+# Exploratory peer scaling
+
+Set `exploratory: true` on a native MRT batch target (or use `bench
+--exploratory`) for initial peer-count exploration. It allows 600 seconds of
+zero observer delivery instead of the default 15. Positive delivery, complete
+source offering and the existing exact-prefix audit still determine success.
+The selected policy is recorded in the target/cell identity and native receipt.
+
+A completed lifecycle whose observation/audit fails returns a **FAILED** row
+after owned cleanup, retaining the receipt error and raw evidence. Ordinary
+batch execution can then continue independent cells; `--stop-on-failure` still
+stops when explicitly requested. Setup, input-integrity, cancellation, cleanup,
+phase-journal and storage failures still stop execution. This mode supplies no
+automatic retry and does not reinterpret failed rows as accepted timings.
+
+Host CPU, paging and observation warnings are the caller's operational policy.
+They must remain visible when reporting exploratory results. Use repeated,
+controlled selections for reference timings or a claimed capacity boundary.
+
+
+## Relative-performance quick looks
+
+For explicitly selected `exploratory: true` native MRT cells, an otherwise
+converged run with complete producer offering and zero generator errors/timeouts
+may retain a missing-prefix difference of at most one percent as a visible
+warning. Both the final snapshot and count must meet the ordinary convergence
+threshold; unexpected prefixes and larger shortfalls still fail. The exact
+snapshot, missing count/sample and warning stay in the result receipt, and the
+CSV flags column names the difference. This is a relative-performance observation,
+not exact-prefix correctness qualification. It lets a small, repeatable export
+policy difference remain visible without stopping that daemon's peer ladder.
+Strict native cells and old results retain their existing exact-identity rules.

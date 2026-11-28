@@ -73,6 +73,8 @@ def workload(path, digest, neighbors, per_peer):
 
 
 def validate(args):
+    if getattr(args, 'exploratory', None) is not None and type(args.exploratory) is not bool:
+        raise ValueError('Exploratory mode must be a boolean')
     if (args.file or args.repeat or args.tester_type != 'bgpdump2' or args.monitor != 'sink'
             or getattr(args, 'receivers', 0) or getattr(args, 'churn_prefixes', 0)
             or getattr(args, 'policy_reload_blocks', 0) or args.filter_test):
@@ -131,6 +133,13 @@ def offering(events, spec, attempt):
     return result
 
 
+EXITED = 'Native container did not remain running: '
+
+
+class ContainerExited(ValueError):
+    '''Every owned container was removed, but one had exited (e.g. OOM-killed).'''
+
+
 def cleanup(engine, attempt, work, expected_count=None):
     errors = []
     containers = engine.dckr.containers(all=True)
@@ -143,7 +152,7 @@ def cleanup(engine, attempt, work, expected_count=None):
                 details=engine.dckr.inspect_container(container['Id'])
                 engine.atomic_write_json(str(work/('container-'+container['Id'][:12]+'.json')),details)
                 if details.get('State',{}).get('OOMKilled') or not details.get('State',{}).get('Running'):
-                    errors.append('Native container did not remain running: '+container['Id'])
+                    errors.append(EXITED+container['Id'])
                 with (work/('container-'+container['Id'][:12]+'.log')).open('xb') as output:
                     size=0
                     for chunk in engine.dckr.logs(container['Id'],stdout=True,stderr=True,stream=True,follow=False,timestamps=True):
@@ -166,6 +175,8 @@ def cleanup(engine, attempt, work, expected_count=None):
         except Exception as exc:
             errors.append(str(exc))
     engine.atomic_write_json(str(work/'cleanup.json'), dict(errors=errors, attempt_id=attempt))
+    if errors and all(e.startswith(EXITED) for e in errors):
+        raise ContainerExited('Native owned cleanup failed: '+str(errors))
     if errors:
         raise ValueError('Native owned cleanup failed: '+str(errors))
 
@@ -208,7 +219,33 @@ def synthetic_offering(events,document,attempt,generators):
     return [dict(producer=e['producer'],counters=e['counters']) for e in completed]
 
 
+def relative_prefix_warning(row, identity, expected):
+    """A small export difference is advisory in an otherwise complete quick look.
+
+    Retain the ordinary convergence threshold, complete producer offering and
+    generator-health requirements. This never qualifies exact-prefix identity.
+    """
+    required, received = row[5], row[6]
+    observed = identity.get('observed_count')
+    return (all(type(n) is int for n in (required, received, observed, expected))
+            and expected > 0 and required > 0
+            and received >= required and observed >= required
+            and identity.get('unexpected_count') == 0
+            and 0 < identity.get('missing_count', 0) * 100 <= expected)
+
+
 def bench(engine, selected):
+    '''Run one native cell; a tolerated exited container returns its failed row.'''
+    try:
+        return _bench(engine, selected)
+    except ContainerExited as exc:
+        if getattr(exc, 'row', None) is None:
+            raise
+        print('container exited, recorded as failed, continuing: ' + str(exc))
+        return exc.row
+
+
+def _bench(engine, selected):
     args = copy.copy(selected)
     is_mrt=bool(getattr(args,'mrt_spec',None))
     spec = validate(args) if is_mrt else None
@@ -241,6 +278,10 @@ def bench(engine, selected):
     receipt['phases']=str(Path(args.results_dir)/'phases.jsonl')
     journal=Journal(Path(receipt['phases']),attempt)
     receipt['defer_graphs']=bool(getattr(args,'defer_graphs',False))
+    exploratory = bool(getattr(args, 'exploratory', False))
+    if exploratory:
+        args.zero_route_startup_seconds = 600
+        receipt['observation_policy'] = dict(mode='exploratory', zero_route_startup_seconds=600)
     runtime = types.SimpleNamespace(**vars(engine))
     runtime.native_phase=journal.note
     runtime.TARGET_CLASSES = dict(engine.TARGET_CLASSES)
@@ -276,6 +317,16 @@ def bench(engine, selected):
         control=root/attempt;control.mkdir(exist_ok=False)
         engine.atomic_write_json(str(root/'current.json'),dict(attempt_id=attempt,path=str(control),phase='admission'))
         runtime.install_stop_handlers()
+    cell_stop = None
+    if control and exploratory:
+        # A supervisor may cancel just this cell (for example at its deadline);
+        # the lifecycle loops read runtime.stop_signal, the batch loop does not.
+        from stop import CellStop
+        cell_stop = CellStop(engine.stop_signal, control/'cancel.json', attempt)
+        runtime.stop_signal = cell_stop
+    cancelled = None
+    observation_check = False
+    propagating = False
     try:
         if control:
             journal.note('admission_wait')
@@ -299,6 +350,7 @@ def bench(engine, selected):
         journal.note('setup_started')
         row=run_lifecycle.bench(runtime,args)
         receipt['row']=row
+        observation_check = True
         journal.note('prefix_capture_started')
         capture=prefixes.capture(work/'monitor'/prefixes.SOCKET_NAME,document)
         engine.atomic_write_json(str(work/'observer-prefixes.json'),capture)
@@ -309,16 +361,41 @@ def bench(engine, selected):
         receipt['offering']=(offering(events['events'],spec,attempt) if is_mrt else
             synthetic_offering(events['events'],document,attempt,receipt['generator_containers']))
         journal.note('prefix_capture_finished')
+        observation_check = False
         if is_mrt:
             receipt['input_after']=mrt.verify_input(document)
             journal.note('input_after_verified')
-        if (engine.row_failed(row) or identity['missing_count'] or identity['unexpected_count']
-                or row[6]!=prefixes.expected_count(document) or row[20] or row[21]):
+        observation_check = True
+        mismatch = (identity['missing_count'] or identity['unexpected_count']
+                    or row[6] != prefixes.expected_count(document))
+        if engine.row_failed(row) or row[20] or row[21]:
             raise ValueError('Native MRT completion/identity/generator health failed')
+        if mismatch:
+            if not (exploratory and relative_prefix_warning(row, identity, prefixes.expected_count(document))):
+                raise ValueError('Native MRT completion/identity/generator health failed')
+            warning = 'prefix difference: missing ' + str(identity['missing_count'])
+            receipt['warnings'] = [warning]
+            row[16] = '; '.join(filter(None, (str(row[16]), warning)))
+            print('exploratory observation retained with ' + warning, flush=True)
         receipt['status']='completed'
         return row
     except BaseException as exc:
         receipt.update(status='stopped' if isinstance(exc,(engine.StopRequested,KeyboardInterrupt)) else 'failed',error=str(exc))
+        if isinstance(exc, engine.StopRequested) and cell_stop is not None and cell_stop.cancelled:
+            # Only this cell stops. Cleanup and the receipt below still run; a
+            # cleanup failure raises instead and ends the batch as before.
+            cancelled = cell_stop.reason
+            receipt.update(error='Cell cancelled: ' + cancelled, cancel_reason=cancelled)
+        # A finished lifecycle with failed completion/audit is a recorded failed
+        # observation, not a reason to discard the row or stop unrelated cells.
+        # Setup, cancellation and cleanup failures still stop the batch.
+        if exploratory and observation_check and isinstance(exc, (ValueError, OSError)) and receipt['row'] is not None:
+            row = list(receipt['row'])
+            failed_index = [v.strip() for v in engine.stats_header().split(',')].index('failed')
+            row[failed_index] = 'FAILED'
+            receipt['row'] = row
+            return row
+        propagating = True
         raise
     finally:
         runtime.controller_stop.set()
@@ -329,6 +406,18 @@ def bench(engine, selected):
         except BaseException as exc:
             receipt.update(status='failed',cleanup_error=str(exc))
             if receipt['error'] is None:receipt['error']='Cleanup: '+str(exc)
+            # A daemon or generator that died (often OOM at a capacity limit)
+            # is an observation in exploratory runs: record a failed row and
+            # let the batch continue. Leftover containers/networks still stop it.
+            if not (exploratory and isinstance(exc, ContainerExited) and receipt['row'] is not None
+                    and not propagating and cancelled is None):
+                raise
+            row = list(receipt['row'])
+            header = [v.strip() for v in engine.stats_header().split(',')]
+            row[header.index('failed')] = 'FAILED'
+            if not str(row[header.index('MSG')]).strip():
+                row[header.index('MSG')] = 'FAILED: a container exited during the run'
+            receipt['row'] = exc.row = row
             raise
         finally:
             if getattr(args,'native_durable',False):
@@ -347,3 +436,6 @@ def bench(engine, selected):
                 engine.atomic_write_json(str(control/'done.json'),dict(attempt_id=attempt,status=receipt['status']))
             if receipt.get('phase_error'):raise ValueError(receipt['error'])
             if receipt.get('storage_error'):raise ValueError('Native payload storage failed: '+receipt['storage_error'])
+            if cancelled is not None and receipt['status']=='stopped':
+                from stop import CellCancelled
+                raise CellCancelled(cancelled)

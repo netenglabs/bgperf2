@@ -10,6 +10,12 @@ These are invariants, not background: every rule here was written because the ob
 
 ## Termination detection
 
+Native MRT may explicitly select exploratory observation: its existing bounded
+zero-route allowance is 600 seconds, recorded in the receipt and target/cell
+identity. The omitted/default policy remains 15 seconds. This changes only the
+initial delivery deadline, never the positive delivery or complete offering
+requirements. See [native MRT performance](../native-mrt-performance.md).
+
 Lives in `convergence.py` as `ConvergenceTracker`, deliberately separated from `bench()`'s container
 plumbing so the rules are testable without Docker (`tests/test_convergence.py`).
 

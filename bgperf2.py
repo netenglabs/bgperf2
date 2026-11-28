@@ -76,7 +76,7 @@ from sink import SINK_CLOCK_OFFSET_LIMIT_NS, Sink
 from convergence import ConvergenceTracker
 from role_cpu import (ROLE_CPU_INTERVAL_S, RoleCpuRecorder, cgroup_dir_for_pid,
                       read_effective_cpuset, read_members)
-from stop import StopRequested, StopSignal
+from stop import CellCancelled, StopRequested, StopSignal
 from policy import (DEFAULT_POLICY_RELOAD_BLOCKS,
                     PolicyReloadConfigurationError, PolicyReloadTracker,
                     policy_reload_counts, rejected_block_indexes,
@@ -2504,6 +2504,8 @@ def scenario_mrt_tester_class(tester):
 
 def bench(args):
     """Compatibility entry point for the extracted run lifecycle."""
+    if getattr(args, 'exploratory', False) and not getattr(args, 'mrt_spec', None):
+        raise ValueError('Exploratory mode requires native MRT')
     if getattr(args, 'mrt_spec', None):
         import native_mrt
         return native_mrt.bench(sys.modules[__name__], args)
@@ -4253,6 +4255,8 @@ def check_batch_test(test):
     for target in test['targets']:
         if not isinstance(target, dict) or not target.get('name'):
             sys.exit("test '{0}': every target needs a `name`, got {1!r}".format(test['name'], target))
+        if 'exploratory' in target and (type(target['exploratory']) is not bool or not target.get('mrt_spec')):
+            sys.exit('exploratory requires a boolean on a native MRT target')
         if target.get('mrt_spec'):
             import native_mrt
             if (target.get('tester_type') != 'bgpdump2' or target.get('repeat') or target.get('file')
@@ -5102,6 +5106,10 @@ def batch(args):
     check_batch_monitor_images([test for test, _, _, _, _ in expanded])
     check_batch_pin_and_repeat([test for test, _, _, _, _ in expanded])
 
+    # --skip-target-after-failure: a target that failed (or was cancelled) is
+    # skipped for the rest of the batch, across tests; other targets continue.
+    # Order the config from easy to hard (e.g. one test per peer count).
+    failed_targets = set()
     for test, _targets, cells, order, seed in expanded:
         repetitions = batch_repetitions(test)
         summary_path = results_path(args.results_dir, f"{test['name']}.summary.json")
@@ -5154,9 +5162,24 @@ def batch(args):
                     stop_signal.reason))
                 raise StopRequested(stop_signal.reason)
 
+            target_key = batch_target_key(cell)
+            if target_key in failed_targets:
+                print('skipping after an earlier failure of {0}: {1}'.format(
+                    target_key, batch_cell_description(cell, repetitions)))
+                continue
             selected_args=batch_cell_args(args,cell)
             selected_args.native_cell_id=cell_id
-            completed[cell_id] = bench(selected_args)
+            try:
+                completed[cell_id] = bench(selected_args)
+            except CellCancelled as e:
+                # Cleaned up and receipted as stopped; nothing recorded as done.
+                print('cell cancelled, continuing: {0}: {1}'.format(
+                    batch_cell_description(cell, repetitions), e.reason))
+                if getattr(args, 'skip_target_after_failure', False):
+                    failed_targets.add(target_key)
+                continue
+            if getattr(args, 'skip_target_after_failure', False) and row_failed(completed[cell_id]):
+                failed_targets.add(target_key)
             write_batch_cell_result(args.results_dir, test['name'], cell_id,
                                     completed[cell_id], order=order, seed=seed)
             write_batch_csv(results_path(args.results_dir, f"{test['name']}.csv"),
@@ -5175,7 +5198,8 @@ def batch(args):
         write_batch_csv(results_path(args.results_dir, f"{test['name']}.csv"), results)
         print_batch_report(test['name'], results, summary_path, cells, completed,
                            repetitions)
-        if not getattr(args,'defer_graphs',False):
+        # A test whose every cell was cancelled has no rows to draw.
+        if results and not getattr(args,'defer_graphs',False):
             create_batch_graphs(results, test['name'], results_dir=args.results_dir)
 
 
@@ -5291,7 +5315,7 @@ def batch_cell_args(args, cell):
                     'monitor_router_id', 'target_config_file', 'filter_type','mrt_injector', 'mrt_file',
                     'tester_type', 'license_file', 'version', 'threads',
                     'tester_trace_io', 'mrt_spec', 'mrt_spec_sha256', 'generator_image', 'observer_image',
-                    'mrt_skip_peers']:
+                    'mrt_skip_peers', 'exploratory']:
         # Keyed on the value, not on the key being present: a target
         # written `tester_type:` with nothing after it parses as None,
         # which is the very slip the default exists to catch, and a
@@ -5405,7 +5429,12 @@ def run_selected_batch_cells(args, expanded):
         order, seed = sequences[test['name']]
         selected_args=batch_cell_args(args,cell)
         selected_args.native_cell_id=cell_id
-        row = bench(selected_args)
+        try:
+            row = bench(selected_args)
+        except CellCancelled as e:
+            print('cell cancelled, continuing: {0}: {1}'.format(
+                batch_cell_description(cell, repetitions), e.reason))
+            continue
         write_batch_cell_result(args.results_dir, test['name'], cell_id, row,
                                 order=order, seed=seed)
         if getattr(args, 'stop_on_failure', False) and row_failed(row):
@@ -5527,6 +5556,12 @@ def clear_batch_cell_results(results_dir, test_name):
     for path in results + glob.glob(os.path.join(directory, '*.tmp')):
         os.unlink(path)
     return len(results)
+
+
+def batch_target_key(cell):
+    '''One configuration across a batch: its label, else name and version.'''
+    target = cell['target']
+    return target.get('label') or '{0} {1}'.format(target['name'], target.get('version') or '').strip()
 
 
 def batch_cell_description(cell, repetitions=1):
@@ -6278,6 +6313,7 @@ def create_args_parser(main=True):
                                    'default: {}'.format(DEFAULT_RESULTS_DIR))
     add_gen_conf_args(parser_bench)
     parser_bench.add_argument('--defer-graphs',action='store_true',help='Save bench graph inputs and defer rendering')
+    parser_bench.add_argument('--exploratory',action='store_true',help='Native MRT: allow 600 seconds for initial delivery and retain failed observations')
     for name in ('mrt-spec', 'mrt-spec-sha256', 'generator-image', 'observer-image', 'control-dir'):
         parser_bench.add_argument('--'+name, help='Explicit native fixed-input MRT performance binding/control')
     parser_bench.set_defaults(func=bench_command)
@@ -6323,6 +6359,8 @@ def create_args_parser(main=True):
     parser_batch.add_argument('--defer-graphs', action='store_true', help='Save complete bench plot inputs; render graphs offline after measurement')
     parser_batch.add_argument('--control-dir', help='Existing absolute directory for external native-cell admission/replay control')
     parser_batch.add_argument('--stop-on-failure', action='store_true', help='Stop after a recorded failed cell; never retry')
+    parser_batch.add_argument('--skip-target-after-failure', action='store_true',
+                              help='After a target fails or is cancelled, skip its remaining cells; other targets continue')
     parser_batch.add_argument('--operational-policy-sha256', help='Bind managed durable attempts to the selected host policy')
     parser_batch.add_argument('--recover', action='store_true', help='Recover retained durable attempts without starting measurements')
     parser_batch.add_argument('--maximum-originals', type=int, help='Durable invocation fresh-original ceiling')

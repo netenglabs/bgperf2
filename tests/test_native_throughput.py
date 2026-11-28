@@ -125,3 +125,33 @@ def test_phase_io_failure_cannot_skip_owned_cleanup(tmp_path,monkeypatch):
     assert cleaned==[True]
     receipt=json.loads(next(Path(args.results_dir).glob('*.native.json')).read_text())
     assert receipt['status']=='failed' and receipt['phase_error']=='journal disk failure'
+
+
+@pytest.mark.parametrize('exploratory,error,recorded',[
+    (True,native.ContainerExited('Native owned cleanup failed: exited'),True),
+    (False,native.ContainerExited('Native owned cleanup failed: exited'),False),
+    (True,ValueError('Native owned cleanup failed: container retained'),False)])
+def test_exited_container_is_a_failed_row_only_in_exploratory_runs(tmp_path,monkeypatch,exploratory,error,recorded):
+    args=synthetic(tmp_path);args.exploratory=exploratory
+    monkeypatch.setattr(engine,'img_exists',lambda _:True)
+    monkeypatch.setattr(engine,'controller_stop',threading.Event())
+    def cleanup(*a,**kw):raise error
+    monkeypatch.setattr(native,'cleanup',cleanup)
+    def run(runtime,actual):
+        runtime.native_scenario(dict(testers=[dict(neighbors=[{},{}])]))
+        runtime.native_phase('measurement_finished')
+        events=[dict(event='tester_complete',producer=actual.bench_name+'_generator',counters=dict(
+            sessions=2,sessions_measured=2,expected_prefixes=20,offered_prefixes=20))]
+        engine.atomic_write_json(str(Path(actual.results_dir)/(engine.bench_output_prefix(actual)+'.events.json')),dict(events=events))
+        row=['']*29;row[6]=20;row[20]=row[21]=0;return row
+    monkeypatch.setattr(native.run_lifecycle,'bench',run)
+    monkeypatch.setattr(native.prefixes,'capture',lambda *a:{})
+    monkeypatch.setattr(native.prefixes,'inspect',lambda *a:dict(missing_count=0,unexpected_count=0))
+    header=[h.strip() for h in engine.stats_header().split(',')]
+    if recorded:
+        row=native.bench(engine,args)
+        assert row[header.index('failed')]=='FAILED' and 'exited' in row[header.index('MSG')]
+    else:
+        with pytest.raises(ValueError,match='cleanup failed'):native.bench(engine,args)
+    receipt=json.loads(next(Path(args.results_dir).glob('*.native.json')).read_text())
+    assert receipt['status']=='failed' and 'cleanup failed' in receipt['cleanup_error']

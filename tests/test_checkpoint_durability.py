@@ -228,3 +228,20 @@ class TestAStopUnwindsTheWholeBatch:
         # And the test that never ran still has the results it had.
         assert bgperf2.load_batch_cell_results(str(results), 'second') == {'x': []}
         assert summary.exists()
+
+    def test_a_cancelled_cell_does_not_stop_the_next(self, tmp_path, monkeypatch):
+        called = []
+        monkeypatch.setattr(bgperf2, 'check_batch_images', lambda targets: None)
+        monkeypatch.setattr(bgperf2, 'check_batch_monitor_images', lambda tests: None)
+        monkeypatch.setattr(bgperf2, 'install_stop_handlers', lambda: None)
+        monkeypatch.setattr(bgperf2, 'stop_signal', bgperf2.StopSignal())
+
+        def cancelled(args):
+            called.append(args)
+            raise bgperf2.CellCancelled('Campaign runtime guard: cell_deadline')
+        monkeypatch.setattr(bgperf2, 'bench', cancelled)
+        bgperf2.batch(self._args(tmp_path, self._config(tmp_path)))
+        # Both tests' cells were attempted and neither was recorded as done.
+        assert len(called) == 2
+        for name in ('first', 'second'):
+            assert bgperf2.load_batch_cell_results(str(tmp_path / 'results'), name) == {}

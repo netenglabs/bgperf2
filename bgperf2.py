@@ -1731,6 +1731,22 @@ def verify(args):
     print('{0} image(s) checked, all ok'.format(checked))
 
 
+def images_ref(cls, version):
+    '''The ref `images` shows for one version, never an exception.
+
+    `images` lists every tag built locally, including ones no `prepare` or
+    `update` made -- a hand-tagged `bgperf/rustbgpd:0.81.0-admission-02-original`.
+    The strict adapters (rustbgpd, Holo, Bio-Routing, Maghemite) refuse such a
+    version in resolve_ref(), which is right for a build and wrong for a
+    listing: one refusal used to end the whole listing with a traceback,
+    hiding every daemon after it. The refusal is shown in the ref column.
+    '''
+    try:
+        return cls.resolve_ref(version)
+    except ValueError as e:
+        return '(no ref: {0})'.format(e)
+
+
 def images(args):
     '''Show what can be benched right now, and what each version resolves to.
 
@@ -1773,7 +1789,7 @@ def images(args):
                 except Exception as e:
                     note = '  (recipe check failed: {0})'.format(e)
             print('  {0:<12} {1:<28} {2:<18} {3}{4}'.format(
-                v, tag, cls.resolve_ref(version),
+                v, tag, images_ref(cls, version),
                 'built' if is_built else 'not built', note))
         print()
 
@@ -4385,9 +4401,9 @@ def create_ts_graph(bench_stats, stat_index=1, filename='ts.png', ylabel='%cpu',
     plt.xlabel('elapsed seconds')
     plt.show()
     plt.savefig(results_path(results_dir, filename))
+    # Close and nothing after it: a plt.cla()/plt.clf() here used to open a
+    # fresh, empty figure for each graph, which nothing ever closed.
     plt.close()
-    plt.cla()
-    plt.clf()
 
 
 def create_bench_graphs(bench_stats, prefix='ts_data', results_dir=DEFAULT_RESULTS_DIR):
@@ -4447,6 +4463,9 @@ def create_graph(stats, test_name='total time', stat_index=8, test_file='total_t
 
     plt.show()
     plt.savefig(results_path(results_dir, test_file))
+    # Every batch draws one of these per graph per test; left open, pyplot
+    # kept them all and warned past twenty.
+    plt.close()
 
 def batch_repetitions(test):
     '''How many times a test asks for its whole matrix to be run.

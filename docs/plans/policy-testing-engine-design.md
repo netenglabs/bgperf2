@@ -42,9 +42,12 @@ Candidate next phases, none authorized:
 - large communities (once both renderers and the generator support them),
   regex AS-path matches, and mixed match types;
 - further renderers (OpenBGPD, RustyBGP, rustbgpd, Holo, …) within each
-  adapter's scope;
-- why FRR 10.7 takes about 70 times longer with `as-path`/`last` at 1,000
-  rules (276 s against about 4 s), which phase 1 recorded but did not explain.
+  adapter's scope.
+
+FRR's slow `as-path`/`last` cells, recorded but unexplained in phase 1, were
+explained on 2026-11-28: FRR finds each AS-path list by a linear name scan,
+so one list per rule costs about `N²` per route. See
+[workload controls](../invariants/workload-controls.md).
 
 Adapted from the policy engine proposal at
 `07c6ff1b4001976865057f7ed92ca4b4ccc334a1`, preserved in engine

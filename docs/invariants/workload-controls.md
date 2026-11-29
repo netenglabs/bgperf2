@@ -534,9 +534,37 @@ one).
   converged in about 4 s for every match type with `first`, and for `prefix` with `last`. It took
   11 s for `community`/`last` and about 276 s for `as-path`/`last`, at both `/24` and `/32`. BIRD
   took 7 s for that cell. So walking 1,000 failing AS-path access-lists costs FRR far more per
-  route than walking 1,000 prefix-lists. Whether that cost grows quadratically with `N` was not
-  measured, because only one `N` ran. The cause is unexplained; FRR's AS-path lists use regular
-  expressions, and that is the first place to look.
+  route than walking 1,000 prefix-lists.
+- **FRR's `as-path`/`last` cost grows about with `N²`, because each match looks up its list by
+  name with a linear scan.** A 2026-11-28 run on the same workload (FRR 10.7.0, `/24`, one run per
+  cell) varied `N` alone:
+
+  | `N` | `as-path`/`first` | `as-path`/`last` |
+  |---|---|---|
+  | 0 | 4 s | 4 s |
+  | 250 | 4 s | 26 s |
+  | 500 | 5 s | 80 s |
+  | 1,000 | 4 s | 279 s |
+  | 2,000 | 4 s | 1,275 s |
+
+  Each doubling multiplied `last` by 3.1, 3.5 and 4.6, while `first` stayed flat, so loading the
+  rules is cheap and walking them is not. `bgpd` held about one core (103% peak) throughout. The
+  1,000-rule cell repeated the 2026-11-27 figure (279 s against 276 s). Every cell delivered its
+  exact count.
+
+  FRR's source explains the shape. The renderer emits one AS-path access-list and one route-map
+  entry per rule (`policy_render.frr_policy_lines()`). In FRR 10.7, `route_match_aspath()`
+  (`bgpd/bgp_routemap.c`) calls `as_list_lookup()` on every evaluation, and that walks the linked
+  list of all AS-path lists comparing names with `strcmp` (`bgpd/bgp_filter.c`). A route that
+  fails every rule therefore pays about `N²/2` name comparisons beside its `N` regular-expression
+  matches. Community lists are found through a hash of the name
+  (`community_list_lookup()`, `bgpd/bgp_clist.c`), which fits `community`/`last` costing 11 s
+  rather than minutes. FRR master at `0b888c16` (2026-08-07) has the same scan. The fit to `N²`
+  rests on this reading and four points, not on a profile.
+
+  So the cost follows the number of lists, not the number of entries. By the same reading, one
+  access-list holding `N` entries would pay one scan per route, not `N`; that shape was not run. A
+  cell meant to measure regular-expression cost has to keep the list count fixed.
 
 ### On a run — `--policy-rules N --policy-match M --policy-hit H`
 

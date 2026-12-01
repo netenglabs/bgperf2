@@ -72,6 +72,56 @@ and encode-side offering do not certify full attribute fidelity or wire drain.
 Failure, cancellation, missing capture or cleanup uncertainty remains explicit;
 interruption can lack an after-input check and never attests success.
 
+## Inspecting receipts and containers
+
+Run the public diagnostics command on a saved MRT or synthetic native results
+directory. It emits JSON on stdout and returns zero when inspection succeeds,
+including when the native result records a failure. Use `--attempt` to select
+one full attempt ID. Add `--work-dir` with the parent of the saved work
+directories to include per-container state, OOM/exit information, inspect/log
+paths and role log paths. Copied results work offline.
+
+```sh
+venv/bin/python bgperf2.py diagnose --results-dir results --work-dir work
+venv/bin/python bgperf2.py diagnose --results-dir results --attempt "$attempt"
+```
+
+Each `attempts` entry retains the native status, error, warnings and cancel
+reason. `delivery` reports count and final set identity. `generator` reports
+row errors/timeouts and the original bounded tester-health samples with their
+source, logfile and line. An exact observer set and a failed generator-health
+check can coexist. A stopped run can lack a row, final prefix snapshot or
+recorded cause. Unavailable measurements are null. Only explicit recorded
+reasons identify a deadline.
+
+On the host, `--host` lists running containers and Docker bridges overlapping
+the default IPv4 benchmark subnet. `busy` is true if either list is nonempty.
+A nonzero exit means the inventory failed. Inspecting containers for one
+attempt requires its original paths. For historical receipts with relative paths, run from the original working directory. Use `--live` for state or add
+a fresh `--snapshot-dir` to retain full Docker inspect records, timestamped
+logs and the network inspection. A live snapshot samples running containers
+sequentially and leaves them running.
+
+```sh
+venv/bin/python bgperf2.py diagnose --host
+venv/bin/python bgperf2.py diagnose --results-dir /data/results --attempt "$attempt" --live
+venv/bin/python bgperf2.py diagnose --results-dir /data/results --attempt "$attempt" \
+  --live --snapshot-dir /data/diagnostics/before-stop
+venv/bin/python bgperf2.py diagnose --results-dir /data/results --attempt "$attempt" \
+  --cleanup-owned --snapshot-dir /data/diagnostics/recovery-01
+```
+
+Explicit cleanup acquires the attempt lease and any durable batch controller
+lease, checks container IDs, attempt names, work mounts and bridge membership,
+and requires matching owner labels on current resources. It preserves bridge membership before stopping any container, pre-stop/post-stop inspection, and final logs. It hashes, reads
+back and flushes the evidence before removing containers and the attempt bridge.
+Recovery retains an empty legacy bridge when no owned container records its network ID. This can leave an older batch waiting for its original bridge ownership to be established, including after interrupted log capture. The first snapshot retains the bridge inspection for that review.
+Preservation failures retain the objects and partial snapshot. Retry with a
+new destination. The limit per Docker log is 128 MiB. Historical controllers
+without an attempt lease require their recorded host and an inactive controller
+PID. Cleanup leaves the original native receipt and batch accounting intact.
+Durable batch reconciliation remains available through [batch recovery](native-batches.md).
+
 ## Optional operational supervisor
 
 `--control-dir /absolute/existing/control` on native bench/batch offers an

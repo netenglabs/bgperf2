@@ -311,8 +311,14 @@ def test_recovery_preserves_before_deletion_and_never_touches_foreign_objects(tm
     attempt='bgperf_bench_'+'a'*32;own='b'*64;foreign='c'*64;events=[];running=True;removed=False;network_removed=False
     def containers(**kw):
         return ([] if removed else [dict(Id=own,Names=['/'+attempt+'_target'])])+[dict(Id=foreign,Names=['/foreign'])]
-    def inspect(_):return dict(State=dict(Running=running))
-    def network(_):return dict(Containers={foreign:{}} if failure=='shared' else {})
+    work = tmp_path / attempt
+    work.mkdir()
+    def inspect(_):
+        return dict(Id=own, Name='/'+attempt+'_target',
+                    Mounts=[dict(Type='bind', Source=str(work/'target'))], State=dict(Running=running))
+    def network(_):
+        attached = {foreign:{}} if failure=='shared' else ({} if removed else {own:{}})
+        return dict(Id='d'*64, Name=attempt+'-br', Driver='bridge', Containers=attached)
     def stop(cid,**kw):
         nonlocal running
         assert cid==own;events.append('stop');running=False
@@ -330,15 +336,17 @@ def test_recovery_preserves_before_deletion_and_never_touches_foreign_objects(tm
         nonlocal network_removed
         network_removed=True
     runtime=SimpleNamespace(atomic_write_json=engine.atomic_write_json,dckr=SimpleNamespace(
-        containers=containers,networks=lambda **kw:[] if network_removed else [dict(Id='network',Name=attempt+'-br')],
+        containers=containers,networks=lambda **kw:[] if network_removed else [dict(Id='d'*64,Name=attempt+'-br')],
         inspect_network=network,inspect_container=inspect,stop=stop,logs=logs,remove_container=remove,remove_network=remove_network))
     if failure=='none':
-        path=Path(batch.recover_owned(runtime,tmp_path,attempt))
+        path=Path(batch.recover_owned(runtime,tmp_path,attempt,work=work,require_label=False))
         assert (path/(own+'.log')).read_bytes()==b'retained output'
         assert events==['stop','logs','remove'] and removed and network_removed
     else:
-        with pytest.raises((ValueError,OSError)):batch.recover_owned(runtime,tmp_path,attempt)
+        with pytest.raises((ValueError,OSError)):batch.recover_owned(runtime,tmp_path,attempt,work=work,require_label=False)
         assert not removed and not network_removed
+        if failure == 'logs':
+            assert next(tmp_path.glob('recovery/*/networks.json')).is_file()
 
 
 def managed(model, monkeypatch, *, reject=None, missing=None):

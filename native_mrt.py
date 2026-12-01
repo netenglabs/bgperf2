@@ -4,6 +4,7 @@
 The existing lifecycle supplies every timing and resource statistic. Input and
 final-set checks bracket that lifecycle and never extend its measurement clock.
 """
+from contextlib import ExitStack
 import copy
 import hashlib
 import json
@@ -19,6 +20,7 @@ import recipe_mrt as mrt
 import recipe_prefixes as prefixes
 import recipes
 import run_lifecycle
+import native_resources as resources
 
 
 _CACHE = {}
@@ -96,6 +98,7 @@ def selected_adapter(base, image, attempt, *, observer=False):
         def __init__(self, *a, **kw):
             super().__init__(*a, **kw)
             self.image = image
+            self.native_owner = attempt
             self.name = attempt + '_' + self.name
             if observer:
                 os.chmod(self.host_dir, 0o700)
@@ -144,43 +147,30 @@ class ContainerExited(ValueError):
 
 def cleanup(engine, attempt, work, expected_count=None):
     errors = []
-    containers = engine.dckr.containers(all=True)
-    owned = [c for c in containers if any(n.lstrip('/').startswith(attempt+'_') for n in c.get('Names', []))]
-    if expected_count is not None and len(owned) != expected_count:
-        errors.append('Native owned container coverage differs')
-    for container in containers:
-        if any(n.lstrip('/').startswith(attempt+'_') for n in container.get('Names', [])):
-            try:
-                details=engine.dckr.inspect_container(container['Id'])
-                engine.atomic_write_json(str(work/('container-'+container['Id'][:12]+'.json')),details)
-                if details.get('State',{}).get('OOMKilled') or not details.get('State',{}).get('Running'):
-                    errors.append(EXITED+container['Id'])
-                with (work/('container-'+container['Id'][:12]+'.log')).open('xb') as output:
-                    size=0
-                    for chunk in engine.dckr.logs(container['Id'],stdout=True,stderr=True,stream=True,follow=False,timestamps=True):
-                        size+=len(chunk)
-                        if size>128*1024**2:
-                            raise ValueError('Native container log exceeds 128 MiB preservation bound')
-                        output.write(chunk)
-                engine.dckr.remove_container(container['Id'], force=True)
-            except Exception as exc:
-                errors.append(str(exc))
-                try:
-                    engine.dckr.remove_container(container['Id'], force=True)
-                except Exception as cleanup_error:
-                    errors.append(str(cleanup_error))
-    for network in engine.dckr.networks(names=[attempt+'-br']):
-        try:
-            if network['Name'] != attempt+'-br':
-                raise ValueError('Native network identity differs')
-            engine.dckr.remove_network(network['Id'])
-        except Exception as exc:
-            errors.append(str(exc))
-    engine.atomic_write_json(str(work/'cleanup.json'), dict(errors=errors, attempt_id=attempt))
+    work = Path(os.path.abspath(work))
+    try:
+        containers, networks = resources.inventory(engine.dckr, attempt, work, require_label=True)
+        if expected_count is not None and len(containers) != expected_count:
+            errors.append('Native owned container coverage differs')
+        if len({cid[:12] for cid in containers}) != len(containers):
+            raise ValueError('Ambiguous native container evidence filenames; resources retained')
+        hashes = {'networks.json': resources.save_record(engine, work / 'networks.json', list(networks.values()))}
+        for cid, details in containers.items():
+            stem = work / ('container-' + cid[:12])
+            inspect_path, log_path = stem.with_suffix('.json'), stem.with_suffix('.log')
+            hashes[inspect_path.name] = resources.save_record(engine, inspect_path, details)
+            hashes[log_path.name] = resources.capture_log(engine.dckr, cid, log_path)
+            if details['State'].get('OOMKilled') or not details['State']['Running']:
+                errors.append(EXITED + cid)
+        resources.verify_capture(engine, work, attempt, hashes)
+        resources.remove_owned(engine.dckr, attempt, work, containers, networks, force=True, require_label=True)
+    except Exception as exc:
+        errors.append(str(exc))
+    engine.atomic_write_json(str(work / 'cleanup.json'), dict(errors=errors, attempt_id=attempt))
     if errors and all(e.startswith(EXITED) for e in errors):
-        raise ContainerExited('Native owned cleanup failed: '+str(errors))
+        raise ContainerExited('Native owned cleanup failed: ' + str(errors))
     if errors:
-        raise ValueError('Native owned cleanup failed: '+str(errors))
+        raise ValueError('Native owned cleanup failed: ' + str(errors))
 
 
 def synthetic_spec(args):
@@ -242,7 +232,8 @@ def relative_prefix_warning(row, identity, expected):
 def bench(engine, selected):
     '''Run one native cell; a tolerated exited container returns its failed row.'''
     try:
-        return _bench(engine, selected)
+        with ExitStack() as lifetime:
+            return _bench(engine, selected, lifetime)
     except ContainerExited as exc:
         if getattr(exc, 'row', None) is None:
             raise
@@ -250,7 +241,7 @@ def bench(engine, selected):
         return exc.row
 
 
-def _bench(engine, selected):
+def _bench(engine, selected, lifetime):
     args = copy.copy(selected)
     is_mrt=bool(getattr(args,'mrt_spec',None))
     spec = validate(args) if is_mrt else None
@@ -269,9 +260,11 @@ def _bench(engine, selected):
     receipt_path.parent.mkdir(parents=True,exist_ok=True)
     args.results_dir = str(receipt_path.parent/attempt)
     Path(args.results_dir).mkdir(exist_ok=False)
+    lifetime.enter_context(resources.lease(args.results_dir))
     document = dict(schema=mrt.SCHEMA,mrt=spec) if is_mrt else synthetic
     receipt = dict(schema='bgperf2/native-mrt-result/v1' if is_mrt else 'bgperf2/native-result/v1',attempt_id=attempt,
-        status='running',work=str(work),artifacts=args.results_dir,workload_path=getattr(args,'mrt_spec',None),
+        status='running',work=os.path.abspath(work),artifacts=os.path.abspath(args.results_dir),
+        controller_lease=resources.LEASE, workload_path=getattr(args,'mrt_spec',None),
         workload_sha256=args.mrt_spec_sha256 if is_mrt else recipes.recipe_sha256(document),engine=engine.tool_revision(),
         images=dict(target=args.image,generator=args.generator_image,observer=args.observer_image),
         label=engine.run_name(args),expected_prefixes=prefixes.expected_count(document),
@@ -289,6 +282,7 @@ def _bench(engine, selected):
         receipt['observation_policy'] = dict(mode='exploratory', zero_route_startup_seconds=600)
     runtime = types.SimpleNamespace(**vars(engine))
     runtime.native_phase=journal.note
+    runtime.native_owner = attempt
     runtime.TARGET_CLASSES = dict(engine.TARGET_CLASSES)
     runtime.TARGET_CLASSES[args.target] = selected_adapter(engine.TARGET_CLASSES[args.target],args.image,attempt)
     runtime.MONITOR_CLASSES = dict(engine.MONITOR_CLASSES)

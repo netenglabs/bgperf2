@@ -26,6 +26,7 @@ Advanced workflows:
 * [One maintainer investigation](docs/maintainer-workflow.md) (offline reproduction, local rollback, interruption recovery and correctness bisection)
 * [Prepare your own source checkout](docs/maintainer-checkout.md) (isolated revision range and verified, unexecuted handoff)
 * [Minimize a reproducer](docs/minimization.md) (bounded peer/prefix-count reduction with fresh confirmation and verified evidence)
+* [Diagnose a native run and inspect or recover its containers](docs/native-mrt-performance.md#inspecting-receipts-and-containers)
 * [Fixed-input MRT performance sweeps](docs/native-mrt-performance.md) (native bench/batch, exact workload bindings and final prefix identity)
 * [Small functional checks](docs/functional-validation.md) (immediate bounded execution, load observations and verified correctness)
 * [Investigate a local BIRD fix](docs/investigations.md) (target/build identities, diagnostics and baseline/fix reports)

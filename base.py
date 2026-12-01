@@ -628,7 +628,10 @@ class Container(object):
 
     def run(self, dckr_net_name='', rm=True):
 
+        native_owner = getattr(self, 'native_owner', None)
         if rm and ctn_exists(self.name):
+            if native_owner:
+                raise ValueError('Native container name already exists: ' + self.name)
             print('remove container:', self.name)
             dckr.remove_container(self.name, force=True)
 
@@ -637,9 +640,13 @@ class Container(object):
         if cpuset:
             host_config['CpusetCpus'] = cpuset
 
+        options = {}
+        if native_owner:
+            from native_resources import OWNER_LABEL
+            options['labels'] = {OWNER_LABEL: native_owner}
         ctn = dckr.create_container(image=self.image, command=self.command, environment=self.environment,
                                     detach=True, name=self.name,
-                                    stdin_open=True, volumes=self.volumes, host_config=host_config)
+                                    stdin_open=True, volumes=self.volumes, host_config=host_config, **options)
         self.ctn_id = ctn['Id']
         if cpuset:
             # Read back rather than trusted: the stem and the manifest say the

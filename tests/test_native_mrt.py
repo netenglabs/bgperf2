@@ -70,18 +70,27 @@ def test_native_bench_calls_lifecycle_directly_captures_afterward_and_cleans(tmp
     monkeypatch.setattr(engine,'controller_stop',threading.Event())
     created=[]
     monkeypatch.setattr(engine.dckr,'containers',lambda **kw:created)
-    monkeypatch.setattr(engine.dckr,'inspect_container',lambda _:dict(State=dict(Running=True,OOMKilled=False)))
+    def inspect(cid):
+        row = next(c for c in created if c['Id'] == cid)
+        name = row['Names'][0]
+        attempt = name[1:].rsplit('_', 1)[0]
+        return dict(Id=cid, Name=name, Config=dict(Labels={native.resources.OWNER_LABEL: attempt}),
+                    Mounts=[dict(Type='bind', Source=str(Path(args.dir)/attempt/'role'))],
+                    State=dict(Running=True, OOMKilled=False))
+    monkeypatch.setattr(engine.dckr,'inspect_container',inspect)
     monkeypatch.setattr(engine.dckr,'logs',lambda *a,**kw:[])
     monkeypatch.setattr(engine.dckr,'remove_container',lambda *a,**kw:None)
     monkeypatch.setattr(engine.dckr,'networks',lambda **kw:[])
     def run(runtime,actual):
+        with pytest.raises(ValueError, match='active'), native.resources.lease(actual.results_dir):
+            pytest.fail('controller lease unavailable during native execution')
         if exploratory:assert actual.zero_route_startup_seconds==600
         assert actual.bench_name.startswith('bgperf_bench_')
         if reserved:assert actual.bench_name==args.native_attempt_id
         assert actual.mrt_file==spec['input']['path']
         assert runtime.TARGET_CLASSES['bird'].require_image()==args.image
         assert runtime.MONITOR_CLASSES[monitor].require_image()==args.observer_image
-        created.extend(dict(Id=str(i),Names=['/'+actual.bench_name+'_'+str(i)]) for i in range(3))
+        created.extend(dict(Id=str(i) * 64,Names=['/'+actual.bench_name+'_'+str(i)]) for i in range(3))
         order.append('lifecycle')
         count=spec['peers'][0]['prefixes']
         events=[dict(event='tester_complete',producer=actual.bench_name+'_bgperf_bgpdump2_tester_mrt-injector0',
@@ -135,15 +144,59 @@ def test_control_wait_obeys_cancellation(tmp_path):
     with pytest.raises(engine.StopRequested):native.wait_for(runtime,tmp_path/'missing',1)
 
 
-def test_owned_cleanup_preserves_foreign_containers(tmp_path):
-    removed=[]
-    client=SimpleNamespace(containers=lambda **kw:[dict(Id='own',Names=['/attempt_owned']),dict(Id='foreign',Names=['/other'])],
-        networks=lambda **kw:[],inspect_container=lambda _:dict(State=dict(Running=True,OOMKilled=False)),logs=lambda *a,**kw: [] if kw.get('follow') is False else (_ for _ in ()).throw(AssertionError('Live log following would block cleanup')),
-        remove_container=lambda identity,**kw:removed.append(identity))
-    runtime=SimpleNamespace(dckr=client,atomic_write_json=engine.atomic_write_json)
-    native.cleanup(runtime,'attempt',tmp_path)
-    assert removed==['own']
+def cleanup_fixture(tmp_path, running=True, oom=False):
+    attempt = 'bgperf_bench_' + 'a'*32
+    cid = 'b'*64
+    work = tmp_path / attempt
+    work.mkdir()
+    name = '/' + attempt + '_target'
+    detail = dict(Id=cid, Name=name, Config=dict(Labels={native.resources.OWNER_LABEL: attempt}),
+                  Mounts=[dict(Type='bind', Source=str(work/'target'))],
+                  State=dict(Running=running, OOMKilled=oom))
+    removed = []
+    def logs(identity, **kw):
+        assert identity == cid and kw['follow'] is False
+        return []
+    client = SimpleNamespace(containers=lambda **kw: [dict(Id=cid, Names=[name]),
+                             dict(Id='c'*64, Names=['/other'])], networks=lambda **kw: [],
+                             inspect_container=lambda identity: detail, logs=logs,
+                             remove_container=lambda identity, **kw: removed.append(identity))
+    return SimpleNamespace(dckr=client, atomic_write_json=engine.atomic_write_json), work, removed
 
+
+def test_owned_cleanup_preserves_foreign_containers(tmp_path):
+    runtime, work, removed = cleanup_fixture(tmp_path)
+    native.cleanup(runtime, work.name, work)
+    assert removed == ['b'*64]
+
+
+@pytest.mark.parametrize('damage', ['log', 'manifest', 'network', 'inspect'])
+def test_evidence_damage_retains_resources(tmp_path, damage):
+    runtime, work, removed = cleanup_fixture(tmp_path)
+    def corrupted(path, document):
+        engine.atomic_write_json(path, document)
+        if Path(path).name == 'preserved.json':
+            if damage == 'log':
+                next(work.glob('container-*.log')).write_bytes(b'corruption')
+            elif damage == 'network':
+                (work / 'networks.json').unlink()
+            elif damage == 'inspect':
+                next(work.glob('container-*.json')).write_text('{}')
+            else:
+                Path(path).write_text('{}')
+    runtime.atomic_write_json = corrupted
+    with pytest.raises(ValueError, match='cleanup failed'):
+        native.cleanup(runtime, work.name, work)
+    assert removed == []
+
+
+def test_native_cleanup_uses_the_same_absolute_bind_path_as_docker(tmp_path, monkeypatch):
+    runtime, work, removed = cleanup_fixture(tmp_path)
+    cwd = tmp_path / 'cwd'
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    native.cleanup(runtime, work.name, Path('..') / work.name)
+    assert removed == ['b' * 64]
 
 
 def test_native_batch_preflight_accepts_present_immutable_ids_without_tags(monkeypatch):
@@ -159,23 +212,24 @@ def test_native_batch_preflight_accepts_present_immutable_ids_without_tags(monke
 
 @pytest.mark.parametrize('running,oom,exited',[(False,False,True),(True,True,True),(True,False,False)])
 def test_cleanup_classifies_exited_containers(tmp_path,running,oom,exited):
-    client=SimpleNamespace(containers=lambda **kw:[dict(Id='own',Names=['/attempt_owned'])],
-        networks=lambda **kw:[],inspect_container=lambda _:dict(State=dict(Running=running,OOMKilled=oom)),
-        logs=lambda *a,**kw:[],remove_container=lambda identity,**kw:None)
-    runtime=SimpleNamespace(dckr=client,atomic_write_json=engine.atomic_write_json)
+    runtime, work, _ = cleanup_fixture(tmp_path, running, oom)
     if exited:
-        with pytest.raises(native.ContainerExited):native.cleanup(runtime,'attempt',tmp_path)
-    else:native.cleanup(runtime,'attempt',tmp_path)
+        with pytest.raises(native.ContainerExited):
+            native.cleanup(runtime, work.name, work)
+    else:
+        native.cleanup(runtime, work.name, work)
 
 
-def test_cleanup_with_leftovers_is_not_tolerated(tmp_path):
-    def remove(identity,**kw):raise RuntimeError('container retained')
-    client=SimpleNamespace(containers=lambda **kw:[dict(Id='own',Names=['/attempt_owned'])],
-        networks=lambda **kw:[],inspect_container=lambda _:dict(State=dict(Running=False,OOMKilled=True)),
-        logs=lambda *a,**kw:[],remove_container=remove)
-    runtime=SimpleNamespace(dckr=client,atomic_write_json=engine.atomic_write_json)
-    with pytest.raises(ValueError) as caught:native.cleanup(runtime,'attempt',tmp_path)
-    assert not isinstance(caught.value,native.ContainerExited)
+@pytest.mark.parametrize('operation', ['logs', 'remove_container'])
+def test_cleanup_with_leftovers_is_not_tolerated(tmp_path, operation):
+    runtime, work, removed = cleanup_fixture(tmp_path, False, True)
+    def fail(*args, **kwargs):
+        raise RuntimeError('container retained')
+    setattr(runtime.dckr, operation, fail)
+    with pytest.raises(ValueError, match='container retained') as caught:
+        native.cleanup(runtime, work.name, work)
+    assert not isinstance(caught.value, native.ContainerExited)
+    assert not removed
 
 
 @pytest.mark.parametrize('missing,unexpected,observed,required,received,expected,warns', [

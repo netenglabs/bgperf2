@@ -13,9 +13,9 @@ import uuid
 from types import SimpleNamespace
 
 import native_mrt
+from native_resources import ATTEMPT, preserve
 
 SCHEMA = 'bgperf2/native-batch-state/v1'
-ATTEMPT = re.compile(r'bgperf_bench_[0-9a-f]{32}')
 
 
 class MissingOperationalReview(ValueError):
@@ -137,50 +137,10 @@ def clean_receipt(value):
         raise ValueError('Native cleanup is not verified; independent work is stopped')
 
 
-def recover_owned(engine, root, attempt, *, destination=None):
-    """Preserve inspect/logs before removing only this interrupted attempt's objects."""
-    if not ATTEMPT.fullmatch(attempt): raise ValueError('Invalid recovery owner')
-    owned = [c for c in engine.dckr.containers(all=True)
-             if any(n.lstrip('/').startswith(attempt + '_') for n in c.get('Names', []))]
-    networks = engine.dckr.networks(names=[attempt + '-br'])
-    if any(n['Name'] != attempt + '-br' for n in networks): raise ValueError('Ambiguous recovery network')
-    ids = {c['Id'] for c in owned}
-    for network in networks:
-        details = engine.dckr.inspect_network(network['Id'])
-        if set(details.get('Containers', {})) - ids: raise ValueError('Shared recovery network retained')
+def recover_owned(engine, root, attempt, *, work, require_label, destination=None):
+    """Preserve and recover this durable attempt under the controller lease."""
     destination = destination or root / 'recovery' / (attempt + '-' + uuid.uuid4().hex)
-    destination.mkdir(parents=True)
-    for container in owned:
-        cid = container['Id']
-        if not re.fullmatch(r'[0-9a-f]{64}', cid): raise ValueError('Invalid recovery container identity')
-        before = engine.dckr.inspect_container(cid)
-        engine.atomic_write_json(str(destination / (cid + '.before.json')), before)
-        if before.get('State', {}).get('Running'): engine.dckr.stop(cid, timeout=10)
-        after = engine.dckr.inspect_container(cid)
-        if after.get('State', {}).get('Running'): raise ValueError('Owned container did not stop; retained')
-        engine.atomic_write_json(str(destination / (cid + '.json')), after)
-        with (destination / (cid + '.log')).open('xb') as stream:
-            size = 0
-            for chunk in engine.dckr.logs(cid, stdout=True, stderr=True, stream=True, follow=False, timestamps=True):
-                size += len(chunk)
-                if size > 128 * 1024**2: raise ValueError('Recovery log exceeds native preservation bound; objects retained')
-                stream.write(chunk)
-            stream.flush(); os.fsync(stream.fileno())
-    engine.atomic_write_json(str(destination / 'networks.json'), networks)
-    hashes = {p.name:digest(p) for p in destination.iterdir()}
-    engine.atomic_write_json(str(destination / 'preserved.json'), dict(attempt_id=attempt, files=hashes))
-    if any(digest(destination / name) != sha for name, sha in hashes.items()):
-        raise ValueError('Recovery preservation readback failed; objects retained')
-    native_mrt.flush_outputs(destination)
-    for container in owned: engine.dckr.remove_container(container['Id'], force=True)
-    for network in networks:
-        if engine.dckr.inspect_network(network['Id']).get('Containers'):
-            raise ValueError('Recovery network became shared; retained')
-        engine.dckr.remove_network(network['Id'])
-    if any(any(n.lstrip('/').startswith(attempt + '_') for n in c.get('Names', []))
-           for c in engine.dckr.containers(all=True)) or engine.dckr.networks(names=[attempt + '-br']):
-        raise ValueError('Owned recovery objects remain')
-    engine.atomic_write_json(str(destination / 'completed.json'), dict(attempt_id=attempt, status='completed'))
+    preserve(engine, attempt, work, destination, stop=True, require_label=require_label)
     return str(destination)
 
 
@@ -401,7 +361,8 @@ def run(engine, args, expanded):
                     # owned resource is stopped or removed. Interrupted recovery
                     # directories therefore remain referenced on the next resume.
                     save()
-                    recover_owned(engine, root, attempt['id'], destination=destination)
+                    recover_owned(engine, root, attempt['id'], destination=destination, work=work_root / attempt['id'],
+                                  require_label=value is None or 'controller_lease' in value)
                     retained = [p for p in (work_root / attempt['id'], root / attempt['id']) if p.is_dir()]
                     if retained: native_mrt.flush_outputs(*retained)
                     if attempt.get('operational_policy_sha256') and (Path(attempt['control'])/'completion-release.json').exists():

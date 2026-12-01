@@ -6993,6 +6993,8 @@ def create_args_parser(main=True):
     parser.add_argument('-b', '--bench-name', default='bgperf2')
     parser.add_argument('-d', '--dir', default='/var/tmp')
     s = parser.add_subparsers()
+    from native_diagnostics import add_parser as add_diagnostics_parser
+    add_diagnostics_parser(s, sys.modules[__name__])
     parser_doctor = s.add_parser('doctor', help='check env')
     parser_doctor.set_defaults(func=doctor)
 

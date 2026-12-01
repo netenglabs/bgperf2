@@ -470,6 +470,8 @@ def bench(runtime, args):
     bridge_found = False
     for network in runtime.dckr.networks(names=[dckr_net_name]):
         if network['Name'] == dckr_net_name:
+            if getattr(runtime, 'native_owner', None) and dckr_net_name == args.bench_name + '-br':
+                raise ValueError('Native attempt bridge already exists: ' + dckr_net_name)
             print('Docker network "{}" already exists'.format(dckr_net_name))
             bridge_found = True
             break
@@ -477,7 +479,12 @@ def bench(runtime, args):
         subnet = conf['local_prefix']
         print('creating Docker network "{}" with subnet {}'.format(dckr_net_name, subnet))
         ipam = runtime.IPAMConfig(pool_configs=[runtime.IPAMPool(subnet=subnet)])
-        network = runtime.dckr.create_network(dckr_net_name, driver='bridge', ipam=ipam)
+        options = {}
+        owner = getattr(runtime, 'native_owner', None)
+        if owner and dckr_net_name == owner + '-br':
+            from native_resources import OWNER_LABEL
+            options['labels'] = {OWNER_LABEL: owner}
+        network = runtime.dckr.create_network(dckr_net_name, driver='bridge', ipam=ipam, **options)
 
     # Every session the target holds, not just the route sources: this warns
     # about the kernel's ARP table, and a receiver occupies an entry in it

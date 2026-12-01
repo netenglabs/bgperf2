@@ -39,6 +39,7 @@ command, result field or capability; the guides below do.
 - [How bgperf works](how_bgperf_works.md): roles, lifecycle and the `bench`/`batch` model.
 - [Measurement dictionary](measurement-dictionary.md): legacy CSV column meanings.
 - [Workload controls](invariants/workload-controls.md): peers, table shape, prefix length, churn, export fan-out and the generated import policy (policy phase 1, 2026-11-27).
+- [Native run diagnostics](native-mrt-performance.md#inspecting-receipts-and-containers) explain saved attempts and inspect, preserve or clean up their owned containers.
 - [Native batches](native-batches.md): one durable native batch with interruption recovery.
 - [Native throughput](native-throughput.md): native throughput controls.
 - [Native MRT performance](native-mrt-performance.md): fixed-input MRT `bench` and `batch`, exploratory observations and nonintrusive Holo sampling.

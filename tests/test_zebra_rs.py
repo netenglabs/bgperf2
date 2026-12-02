@@ -63,6 +63,23 @@ def test_config_explicitly_permits_ipv4_for_every_session(tmp_path):
     assert '--vty-socket ' + target.VTY in target.get_startup_cmd()
 
 
+@pytest.mark.parametrize('kind,injector,passive', [('mrt', 'bgpdump2', True),
+                                               ('mrt', 'exabgp', False), ('bird', None, False)])
+def test_only_connect_only_mrt_sources_are_passive(tmp_path, kind, injector, passive):
+    target = ZebraRSTarget(str(tmp_path), {'as': 64512, 'router-id': '10.0.0.1'})
+    def peer(number):
+        return {'router-id': f'10.0.0.{number}', 'as': 64512 + number}
+    target.scenario_global_conf = dict(
+        testers=[dict(type=kind, mrt_injector=injector, neighbors={'source': peer(3)})],
+        monitor=peer(2), receivers=[peer(4)])
+    target.write_config()
+    neighbors = yaml.safe_load((tmp_path / target.CONFIG_FILE_NAME).read_text())['router']['bgp']['neighbor']
+    by_address = {entry['remote-address']: entry for entry in neighbors}
+    assert by_address['10.0.0.3'].get('transport') == ({'passive-mode': True} if passive else None)
+    assert 'transport' not in by_address['10.0.0.2']
+    assert 'transport' not in by_address['10.0.0.4']
+
+
 def test_release_recipe_checks_hash_before_extraction_and_never_installs_services():
     recipe = ZebraRS.render_dockerfile('26.11.1')
     assert recipe.startswith('FROM ' + ZebraRS.RUNTIME_IMAGE)

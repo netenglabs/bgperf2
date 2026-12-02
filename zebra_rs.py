@@ -99,6 +99,21 @@ class ZebraRSTarget(ZebraRS, Target):
     def write_config(self):
         if self.conf.get('filter_test') not in (None, 'None') or self.conf.get('threads') is not None:
             raise ValueError('zebra-rs supports permit-all IPv4 loading without thread overrides')
+        # bgpdump2 initiates its one BGP connection and never listens for a
+        # target dial. Avoid concurrent failed outgoing connection attempts
+        # disturbing the established incoming session during a large replay.
+        incoming = {str(peer['router-id'])
+                    for tester in self.scenario_global_conf.get('testers', ())
+                    if tester.get('type') == 'mrt' and tester.get('mrt_injector') == 'bgpdump2'
+                    for peer in tester['neighbors'].values()}
+        neighbors = []
+        for peer in self.scenario_neighbors():
+            entry = {'remote-address': str(peer['router-id']), 'remote-as': peer['as'],
+                     'enabled': True, 'afi-safi': [{'name': 'ipv4', 'enabled': True,
+                         'policy': {'in': 'BGPERF-PERMIT', 'out': 'BGPERF-PERMIT'}}]}
+            if str(peer['router-id']) in incoming:
+                entry['transport'] = {'passive-mode': True}
+            neighbors.append(entry)
         config = {'policy': [{'name': 'BGPERF-PERMIT', 'entry': [{'number': 10, 'action': 'permit'}]}],
                   'router': {'bgp': {
                       'global': {'as': self.conf['as'], 'router-id': str(self.conf['router-id'])},
@@ -106,10 +121,7 @@ class ZebraRSTarget(ZebraRS, Target):
                       # interval. Upstream's 30s default exceeds the existing
                       # no-progress guard; do not weaken that guard instead.
                       'timer': {'adv-interval': {'ebgp': 1}},
-                      'neighbor': [{'remote-address': str(peer['router-id']), 'remote-as': peer['as'],
-                                    'enabled': True, 'afi-safi': [{'name': 'ipv4', 'enabled': True,
-                                      'policy': {'in': 'BGPERF-PERMIT', 'out': 'BGPERF-PERMIT'}}]}
-                                   for peer in self.scenario_neighbors()]}}}
+                      'neighbor': neighbors}}}
         with open(f'{self.host_dir}/{self.CONFIG_FILE_NAME}', 'w') as stream:
             yaml.safe_dump(config, stream, sort_keys=False)
 

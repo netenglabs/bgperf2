@@ -16,7 +16,6 @@
 from tester import Tester
 from exabgp import ExaBGP_MRTParse
 import os
-import yaml
 from  settings import dckr
 
 from base import *

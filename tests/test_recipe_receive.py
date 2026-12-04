@@ -2,7 +2,6 @@
 import copy
 import json
 from pathlib import Path
-import time
 
 import pytest
 import recipe_diagnostics as diagnostics
@@ -105,7 +104,7 @@ def test_owned_capture_preserves_status_and_separate_identity(tmp_path, monkeypa
         else: pytest.fail('Unexpected query')
         return {'data': data, 'text': data.decode(), 'captured_bytes': len(data),
                 'truncated': failure == 'truncated' and 'exec' in argv, 'exit_code': 0}
-    report = diagnostics.collect_diagnostics(tmp_path, 'attempt', {}, command=command,
+    diagnostics.collect_diagnostics(tmp_path, 'attempt', {}, command=command,
         memory_reader=lambda pid: {}, target_adapter='maghemite', maghemite_receive=True)
     if failure == 'foreign':
         assert not any('exec' in c for c in calls)

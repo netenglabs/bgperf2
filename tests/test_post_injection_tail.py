@@ -7,7 +7,6 @@ monitor take?  It spans two producers, so it is signed -- a run whose monitor
 reached its check-point while the generators were still finishing overlapped,
 and that is a result rather than a fault.
 '''
-import pytest
 
 import bgperf2
 from measurements import (

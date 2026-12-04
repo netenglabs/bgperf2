@@ -548,7 +548,7 @@ class Bgpdump2Tester(Tester, Bgpdump2, MRTTester):
 
     def get_index_valid(self, prefix_count):
         good_indexes = []
-        counts = self.local(f"/usr/local/sbin/bgpdump2 -c /root/mrt_file").decode('utf-8').split('\n')[1]
+        counts = self.local("/usr/local/sbin/bgpdump2 -c /root/mrt_file").decode('utf-8').split('\n')[1]
         counts = counts.split(',') 
         counts.pop(0) # first item is timestamp, we don't care
         for i, c in enumerate(counts):
@@ -572,7 +572,7 @@ class Bgpdump2Tester(Tester, Bgpdump2, MRTTester):
     def get_index_asns(self):
         index_asns = {}
         asn = re.compile(r".*peer_table\[(\d+)\].*asn:(\d+).*")
-        r_table = self.local(f"/usr/local/sbin/bgpdump2 -P /root/mrt_file").decode('utf-8').splitlines()
+        r_table = self.local("/usr/local/sbin/bgpdump2 -P /root/mrt_file").decode('utf-8').splitlines()
         for line in r_table:
             m_asn = asn.match(line)
             if m_asn:

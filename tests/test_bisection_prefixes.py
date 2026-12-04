@@ -2,7 +2,6 @@
 import copy
 import hashlib
 import json
-from pathlib import Path
 import shutil
 
 import pytest
@@ -13,7 +12,7 @@ import recipe_source_range as ranges
 import recipes
 from test_investigation_prefixes import package
 from test_recipe_bisection import fixture_plan, fake_target
-from test_source_range import source, TOOLCHAIN, RUNTIME, state as source_state
+from test_source_range import source as source, TOOLCHAIN, RUNTIME, state as source_state
 
 
 def prefix_backends(root, plan, *, first_bad=4, unavailable=(), interrupt_index=None):

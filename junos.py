@@ -1,9 +1,7 @@
-from jinja2.loaders import FileSystemLoader
 from base import *
 import json
 import gzip
 import os
-from shutil import copyfile
 
 
 class Junos(Container):
@@ -42,7 +40,7 @@ class JunosTarget(Junos, Target):
     def __init__(self, host_dir, conf, image='crpd'):
         super(JunosTarget, self).__init__(host_dir, conf, image=image)
         if not 'license_file' in self.conf or not self.conf['license_file']: 
-            print(f"Junos requires a license file")
+            print("Junos requires a license file")
             exit(1)
         if not os.path.exists(self.conf['license_file']):
             print(f"license file {self.conf['license_file']} doesen't exist")

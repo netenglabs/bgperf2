@@ -347,8 +347,8 @@ class TestWhatTheFanOutCostsTheHost:
         holds per route depends on the paths, and an invented number would be
         quoted back as though it had been measured.
         """
-        for monitor in bgperf2.MONITOR_TYPES:
-            said = bgperf2.describe_export_fanout_cost(4, monitor)
+        for monitor_type in bgperf2.MONITOR_TYPES:
+            said = bgperf2.describe_export_fanout_cost(4, monitor_type)
             assert 'GB' not in said and 'MB' not in said
 
 

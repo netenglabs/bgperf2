@@ -25,7 +25,7 @@ INTEGERS = {'elapsed_s', 'target_memory_bytes', 'monitor_received', 'neighbors_c
 def convert(source, output):
     import pyarrow as pa
     import pyarrow.parquet as pq
-    from artifact_store import safe_absolute, publish, fsync_dir
+    from artifact_store import safe_absolute, fsync_dir
     source, output = safe_absolute(source), safe_absolute(output)
     if output.exists() or output.is_symlink():
         raise ValueError('Parquet destination already exists')

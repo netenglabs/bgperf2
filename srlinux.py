@@ -34,7 +34,6 @@ class SRLinuxTarget(SRLinux, Target):
     def write_config(self):
         config = {}
         key = "network-instance"
-        bgp = 'srl_nokia-bgp:bgp'
 
         config = '''
 enter candidate
@@ -117,7 +116,6 @@ set / network-instance default protocols bgp neighbor {0} peer-group neighbors
 
 
     def get_neighbors_state(self):
-        neighbors_accepted = {}
         neighbor_received_output = json.loads(self.local("/usr/bin/SRLinuxc bgp --host 127.0.0.1 -J").decode('utf-8'))
 
         return neighbor_received_output['neighbor_summary']['recv_converged']

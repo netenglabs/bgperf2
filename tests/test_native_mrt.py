@@ -1,5 +1,4 @@
 """Native bench/batch exact MRT bindings without Docker or route workers."""
-import copy
 import hashlib
 import json
 from pathlib import Path

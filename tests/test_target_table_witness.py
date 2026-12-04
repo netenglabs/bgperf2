@@ -10,7 +10,6 @@ it, plus the account `ConvergenceTracker` publishes here of what the rule it
 feeds actually did.  The rule itself is pinned in `test_convergence.py`: this
 module covers the measurement and the document, not the verdict.
 '''
-import pytest
 
 from base import Target
 from bgperf2 import target_holds_suffix, target_table_unmeasured

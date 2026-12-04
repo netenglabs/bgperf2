@@ -1,5 +1,4 @@
 """Source-bound injector patch and reported identity; no image build or Docker."""
-from pathlib import Path
 import subprocess
 
 import pytest

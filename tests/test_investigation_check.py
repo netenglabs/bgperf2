@@ -9,7 +9,7 @@ import pytest
 import recipe_investigation as investigation
 import recipes
 from test_investigation_prefixes import (
-    BASE, CANDIDATE, package, pair, recipe, rehash, selected_report,
+    BASE, CANDIDATE, package, pair, recipe as recipe, rehash, selected_report,
 )
 
 

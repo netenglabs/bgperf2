@@ -19,8 +19,6 @@ from bird import (BIRD, CHURN_PROTOCOL, SESSION_MARKER, churn_failures,
                   split_session_output, tester_offering)
 from churn import split_churn_paths
 from measurements import TesterOffering
-from  settings import dckr
-from subprocess import check_output, Popen, PIPE
 import shlex
 
 

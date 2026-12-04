@@ -20,8 +20,10 @@ import run_lifecycle
 from batch_cells import (DEFAULT_PATH_DIVERSITY, DEFAULT_RECEIVERS,
                          UNMARKED_MONITOR, PREFIX_SCOPES, MRT_TESTER_TYPES,
                          SYNTHETIC_TESTER_TYPES, TESTER_TYPES,
-                         MAX_SUGGESTED_PEERS, _is_positive_count,
-                         _divisors_near, resolve_prefix_scope, cell_monitor,
+                         MAX_SUGGESTED_PEERS as MAX_SUGGESTED_PEERS,
+                         _is_positive_count,
+                         _divisors_near as _divisors_near,
+                         resolve_prefix_scope, cell_monitor,
                          construct_batch_cells, batch_cell_id, batch_cell_key,
                          BatchLoader, expand_target_versions)
 import glob
@@ -34,17 +36,18 @@ import sys
 import threading
 import yaml
 import time
-import shutil
+# `X as X` marks a name this module does not use itself but re-exports:
+# run_lifecycle reads it as `runtime.X` from this module, or a test patches or
+# calls it here. Removing one breaks real runs while the unit tests pass.
+import shutil as shutil
 import netaddr
 import datetime
 from collections import defaultdict
 from pathlib import Path
-from argparse import ArgumentParser, REMAINDER
-from itertools import chain, islice, product
-from requests.exceptions import ConnectionError
-from pyroute2 import IPRoute
-from socket import AF_INET
-from nsenter import Namespace
+from argparse import ArgumentParser
+from itertools import islice, product
+from pyroute2 import IPRoute as IPRoute
+from socket import AF_INET as AF_INET
 from psutil import virtual_memory
 import subprocess
 from subprocess import check_output
@@ -65,17 +68,18 @@ from bio_routing import BioRouting, BioRoutingTarget
 from maghemite import Maghemite, MaghemiteTarget
 from openbgp import OpenBGP, OpenBGPTarget
 from flock import Flock, FlockTarget
-from srlinux import SRLinux, SRLinuxTarget
-from junos import Junos, JunosTarget
-from eos import Eos, EosTarget
+from srlinux import SRLinuxTarget
+from junos import JunosTarget
+from eos import EosTarget
 from tester import (ExaBGPTester, BIRDTester, carries_policy_blocks,
                     check_policy_blocks)
 from mrt_tester import ExaBGPMrtTester
 from bgpdump2 import Bgpdump2, Bgpdump2Tester
 from monitor import Monitor, Receiver, SinkMonitor, SinkReceiver
 from sink import SINK_CLOCK_OFFSET_LIMIT_NS, Sink
-from convergence import ConvergenceTracker
-from role_cpu import (ROLE_CPU_INTERVAL_S, RoleCpuRecorder, cgroup_dir_for_pid,
+from convergence import ConvergenceTracker as ConvergenceTracker
+from role_cpu import (ROLE_CPU_INTERVAL_S, RoleCpuRecorder as RoleCpuRecorder,
+                      cgroup_dir_for_pid,
                       read_effective_cpuset, read_members)
 from stop import CellCancelled, StopRequested, StopSignal
 from prefix_length import (DEFAULT_PREFIX_LENGTH,
@@ -88,7 +92,7 @@ from import_policy import (scenario_policy_blocks,
                            SCENARIO_KEY as IMPORT_POLICY_KEY,
                            expected_counts as policy_expected_counts,
                            scenario_import_policy,
-                           count_failure as policy_count_failure)
+                           count_failure as policy_count_failure)  # noqa: F401 -- runtime.policy_count_failure
 from policy import (DEFAULT_POLICY_RELOAD_BLOCKS,
                     PolicyReloadConfigurationError, PolicyReloadTracker,
                     policy_reload_counts, rejected_block_indexes,
@@ -100,21 +104,23 @@ from contention import (describe_contention, foreign_cpu_report,
                         free_space_bytes, is_memory_backed, own_process_tree,
                         sample_processes)
 from findings import (FINDINGS_SCHEMA, POLICY_VERSION, derive_findings,
-                      describe_findings, policy_failure)
+                      describe_findings as describe_findings, policy_failure)
 from measurements import (EVENT_ARTIFACT_SCHEMA, ChurnEventRecorder,
-                          ExportEventRecorder,
-                          MonitorEventRecorder, PolicyReloadEventRecorder,
-                          TesterEventRecorder, event_artifact,
-                          export_poll_can_stop, monitor_metrics, natural_key,
+                          ExportEventRecorder as ExportEventRecorder,
+                          MonitorEventRecorder as MonitorEventRecorder,
+                          PolicyReloadEventRecorder,
+                          TesterEventRecorder as TesterEventRecorder,
+                          event_artifact, export_poll_can_stop,
+                          monitor_metrics as monitor_metrics, natural_key,
                           SinkDates, sink_event_dates,
                           tester_fleet_metrics,
                           tester_metrics)
 from settings import dckr
 from summary import describe_batch_summary, summarize_batch
-from queue import Empty as QueueEmpty, Queue
+from queue import Empty as QueueEmpty, Queue as Queue
 from mako.template import Template
 from packaging import version
-from docker.types import IPAMConfig, IPAMPool
+from docker.types import IPAMConfig as IPAMConfig, IPAMPool as IPAMPool
 import re
 import statistics
 
@@ -517,7 +523,7 @@ def resolve_receivers(receivers):
 
 # The roles `--pin` gives cores to, in the order the canonical form writes
 # them. `receivers` is a role only on a run that has receivers.
-from cpu_pinning import (PIN_ROLES, parse_cpu_list, format_cpu_list, resolve_pin,
+from cpu_pinning import (parse_cpu_list, format_cpu_list as format_cpu_list, resolve_pin,
                          format_pin, parse_pin, pin_cpusets, pin_stem)
 
 

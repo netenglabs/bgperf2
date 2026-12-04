@@ -8,7 +8,8 @@ import pytest
 import recipe_targets as targets
 import recipes
 from test_frr_contracts import frr_recipe
-from test_recipe_targets import source, build_host, git, TOOLCHAIN, RUNTIME, BUILT
+from test_recipe_targets import (source as source, build_host as build_host, git,
+                                 TOOLCHAIN, RUNTIME, BUILT)
 
 
 @pytest.fixture

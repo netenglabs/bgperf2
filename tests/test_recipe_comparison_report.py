@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_repeated_reports_reference_one_object_and_export_without_store(tmp_path, plan, monkeypatch):
-    from artifact_store import export_tree, Store
+    from artifact_store import export_tree
     entries = attempts(tmp_path / 'sources', plan)
     raw = b'unchanged generator config\n' * 60000
     for entry in entries:

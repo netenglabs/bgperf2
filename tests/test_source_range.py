@@ -1,5 +1,4 @@
 """Real inert local Git histories exercise preparation without builds or network."""
-import copy
 import hashlib
 import json
 import os

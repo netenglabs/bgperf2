@@ -10,7 +10,6 @@ things these methods touch are self.local() and their own output parsers.
 '''
 import json
 
-import pytest
 
 from bird import BIRDTarget
 from frr import FRRoutingTarget

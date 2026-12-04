@@ -1,10 +1,8 @@
 """Deterministic searches use fake builds/workers and real package verification."""
 import base64
-import copy
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 

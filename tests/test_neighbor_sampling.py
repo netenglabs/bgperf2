@@ -15,7 +15,6 @@ routes and the monitor holding every one of them. Measured again with the read
 guarded: the same cell converged in 133s, having hit the bad payload once.
 '''
 import queue
-import sys
 import time
 
 import pytest

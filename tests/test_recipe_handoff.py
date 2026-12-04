@@ -11,7 +11,7 @@ import recipe_handoff as handoff
 import recipe_source_range as source_range
 import recipes
 from test_recipe_bisection import fixture_plan
-from test_source_range import source, TOOLCHAIN, RUNTIME, state as source_state
+from test_source_range import source as source, TOOLCHAIN, RUNTIME, state as source_state
 
 
 def save(path, value):

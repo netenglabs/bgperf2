@@ -1,5 +1,4 @@
 """SIMULATED source records; no real dump, network, Docker or benchmark."""
-import copy
 import hashlib
 import importlib.util
 import io

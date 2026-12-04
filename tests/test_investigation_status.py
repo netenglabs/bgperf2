@@ -10,7 +10,7 @@ import recipe_investigation as investigation
 import recipes
 import test_investigation_prefixes as prefix_fixtures
 from test_investigation_prefixes import (
-    BASE, package, pair, recipe, rehash, selected_report,
+    BASE, package, pair, recipe as recipe, rehash, selected_report,
 )
 
 

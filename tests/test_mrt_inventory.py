@@ -80,7 +80,6 @@ def test_unknown_peer_flags_and_peer_count_bound_are_refused(monkeypatch):
 
 
 def test_opaque_attribute_length_is_still_structurally_bounded():
-    data = table()+rib()
     with pytest.raises(ValueError, match='Trailing bytes'):
         inspect(table()+record(2, rib()[12:]+b'extra'))
     broken = bytearray(rib()); broken[28:30] = struct.pack('!H', 65535)

@@ -7,7 +7,7 @@ import pytest
 import recipe_targets
 import recipes
 from scripts import prepare_real_bird_case as case
-from test_bird_alias_source import source
+from test_bird_alias_source import source as source
 
 
 def test_case_prepares_full_public_contracts_but_excludes_search_and_runtime(source, tmp_path, monkeypatch):

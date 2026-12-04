@@ -8,7 +8,7 @@ import pytest
 import recipes
 from recipe_investigation import write_investigation_report, verify_investigation_report
 from recipe_results import verify_result_package
-from test_recipe_investigation import BASE, FIX, package, recipe, rehash_report
+from test_recipe_investigation import BASE, FIX, package, recipe as recipe, rehash_report
 
 
 @pytest.mark.parametrize('reuse', ['same_path', 'copied_package', 'different_bytes_same_id'])

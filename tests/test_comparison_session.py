@@ -8,7 +8,7 @@ import pytest
 import recipes
 from comparison_pressure import assess
 from comparison_session import start_session, step_session, record_review, validate_review
-from test_recipe_comparison_report import plan, package, replace_artifact
+from test_recipe_comparison_report import plan as plan, package, replace_artifact
 
 
 POLICY = dict(sample_seconds=1, max_gap_seconds=2, busy_percent=75,

@@ -87,6 +87,16 @@ nonzero exit establishes host load or a broken Python environment. Keep the
 guard enabled and retain failed check reports; no automatic retry or repair
 is performed.
 
+The suite includes a static lint, `tests/test_lint.py`, so every place that
+runs the suite enforces it: bootstrap, the hooks and the hosted workflow. It
+runs the locked `ruff` over the tracked files with the scope in `ruff.toml`:
+pyflakes, syntax errors and stale `noqa` comments only, no style rules and no
+formatter. An import that looks unused only
+because another module reads it through this one (`runtime.X` in
+`run_lifecycle.py`, or a test patching it) is written `name as name`, which
+marks it as a deliberate re-export. Run `venv/bin/ruff check` for the same
+result outside pytest.
+
 Bootstrap enables this checkout's tracked `.githooks/`. `--check` only verifies
 an existing environment. Pre-commit runs this repository's locked Docker-free
 suite and `git diff --check` for staged and unstaged edits. Stage the complete

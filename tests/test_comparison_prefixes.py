@@ -14,7 +14,7 @@ from recipe_assertions import default_assertions
 from recipe_comparison import make_comparison_plan, run_comparison, validate_comparison_plan
 from recipe_comparison_report import build_comparison_report, verify_comparison_report
 from recipe_targets import supplied_target
-from test_investigation_prefixes import BASE, CANDIDATE, package, recipe
+from test_investigation_prefixes import BASE, CANDIDATE, package, recipe as recipe
 from test_recipe_comparison_report import replace_artifact
 
 

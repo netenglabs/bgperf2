@@ -6,7 +6,7 @@ import pytest
 
 import recipe_preflight as preflight
 import recipe_targets as targets
-from test_recipe_targets import source, recipe, git, plan
+from test_recipe_targets import source as source, recipe as recipe, git, plan
 
 
 @pytest.mark.parametrize('flag', ['--assume-unchanged', '--skip-worktree'])

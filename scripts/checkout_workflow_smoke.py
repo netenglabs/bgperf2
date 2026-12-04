@@ -9,7 +9,6 @@ import argparse
 from contextlib import ExitStack
 import hashlib
 import json
-import os
 from pathlib import Path
 import shlex
 import socket

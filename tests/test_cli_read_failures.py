@@ -20,7 +20,7 @@ import json
 
 import pytest
 
-from conftest import REPO_ROOT  # noqa: F401
+from conftest import REPO_ROOT
 
 import measurements as measurements_module
 import monitor as monitor_module
@@ -152,7 +152,6 @@ class TestTheArtifactOutlivesItsOwnDerivation:
         '''The vocabulary test in test_delivery_metrics.py scans only
         `delivery_metrics()`'s own body, and this reason is raised from
         `target_table_section()`, so it would not be covered there.'''
-        from conftest import REPO_ROOT
         dictionary = (REPO_ROOT / 'docs' / 'measurement-dictionary.md').read_text()
         assert '`derivation_raised`' in dictionary
         assert '`unresolved_detail`' in dictionary

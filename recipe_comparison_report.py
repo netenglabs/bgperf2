@@ -1,7 +1,6 @@
 # Copyright (C) 2026 bgperf2 contributors. Apache-2.0.
 """Portable descriptive comparisons reconstructed from verified local evidence."""
 import csv
-import hashlib
 import io
 import json
 import math

@@ -1,7 +1,6 @@
 """SIMULATED dependency files; no Docker, downloads or real module-cache edits."""
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 
 import pytest

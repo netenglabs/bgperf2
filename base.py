@@ -28,7 +28,7 @@ import netaddr
 import sys
 import time
 import datetime
-from jinja2 import Environment, FileSystemLoader, PackageLoader, StrictUndefined, make_logging_undefined
+from jinja2 import Environment, FileSystemLoader
 
 from measurements import offering_poll_can_stop
 

@@ -12,7 +12,7 @@ from recipe_investigation import (CONTROLLER_STOP_SCHEMA, rebuild_investigation_
     run_investigation, verify_investigation_report, write_investigation_report)
 from recipe_results import verify_result_package
 from recipe_targets import supplied_target
-from test_recipe_investigation import BASE, FIX, package, recipe, rehash_report
+from test_recipe_investigation import BASE, FIX, package, recipe as recipe, rehash_report
 
 
 def stopped_case(tmp_path, recipe, *, side='baseline', stop='error', package_state='valid'):

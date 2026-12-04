@@ -96,7 +96,6 @@ class FlockTarget(Flock, Target):
         return dckr.exec_start(i['Id'], stream=False, detach=False).decode('utf-8').strip('\n')
 
     def get_neighbors_state(self):
-        neighbors_accepted = {}
         neighbor_received_output = json.loads(self.local("/usr/bin/flockc bgp --host 127.0.0.1 -J").decode('utf-8'))
         return neighbor_received_output['neighbor_summary']['default']['recv_converged']
     

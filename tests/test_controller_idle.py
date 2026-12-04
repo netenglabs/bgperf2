@@ -3,8 +3,8 @@
 Found by the basedpyright triage (static-checks S3b): `re.match(...).groups()`
 on the mpstat row. In a comma-decimal locale (en_DK, de_DE, fr_FR) mpstat
 prints `3,70 ... 93,10`, the match returned None, and the sampler thread died on
-its first sample. The run then published `min_idle` at its starting value of
-100: a fully idle controller, measured by nothing.
+its first sample. `min_idle` then stayed at its starting 100, which by design
+reads as no host-load finding, so a saturated controller went unreported.
 '''
 import queue
 import subprocess
@@ -124,3 +124,10 @@ def test_a_failing_mpstat_does_not_end_the_sampler(monkeypatch, failure):
     _, alive, got = run_sampler(monkeypatch, [failure, C_LOCALE], samples=1)
     assert alive, 'the sampler thread died when mpstat failed'
     assert got and got[0] == 94.90
+
+
+def test_a_failure_after_a_good_sample_is_said_again(monkeypatch, capsys):
+    """One warning per run, not one per sampler: a later failure would
+    otherwise pass in silence."""
+    run_sampler(monkeypatch, [COMMA_LOCALE, C_LOCALE, COMMA_LOCALE, C_LOCALE], samples=2)
+    assert capsys.readouterr().out.count('sample skipped') == 2

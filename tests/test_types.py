@@ -148,8 +148,15 @@ def write_baseline():
     '''Rewrite the committed baseline over the same files and interpreter the
     tests use. Its diff is what a reviewer reads.'''
     result = basedpyright(CONFIG, '--writebaseline', *tracked(), cwd=REPO_ROOT)
-    print(result.stdout.splitlines()[0] if result.stdout else result.stderr)
-    return 0 if BASELINE.is_file() else 1
+    first = result.stdout.splitlines()[0] if result.stdout else ''
+    # The file always exists, so its presence proves nothing: basedpyright
+    # says `updated ...baseline.json` when it wrote one.
+    if first.startswith('updated ') and 'baseline.json' in first:
+        print(first)
+        return 0
+    print('basedpyright did not rewrite the baseline:\n' + result.stdout + result.stderr,
+          file=sys.stderr)
+    return 1
 
 
 if __name__ == '__main__':

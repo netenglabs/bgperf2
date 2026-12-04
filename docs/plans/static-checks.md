@@ -3,7 +3,7 @@
 Status: active
 Strand: Engineering
 Updated: 2026-12-03
-Next: S5, operator review of the defect count, the follow-ups and a week of gate runs.
+Next: S7, a seeded sample of 50 from the rest of the type baseline, to see whether a full triage pays.
 Blocked on: none
 Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and an agent cannot grandfather new diagnostics with `--writebaseline` without saying so.
 
@@ -24,7 +24,10 @@ get there. Since S2 and S3, both run in the suite.
 | S3 | A basedpyright baseline: pinned in the lock with its bundled Node wheel; `pyrightconfig.json` (`standard`, `tests/` on `extraPaths`); `.basedpyright/baseline.json` with the 1,243 existing diagnostics; and `tests/test_types.py`, which checks the tracked files against a temporary copy of the baseline. It fails on a diagnostic outside the baseline, on a baseline entry that no longer occurs, on a file count different from git's, and if the committed file changes. See "S3 outcome". | tests: a new diagnostic fails (checked by planting one in `stop.py`); a fixed one shrinks the copy and fails; the suite leaves the committed baseline byte-identical; the full suite is green | [x] |
 | S3b | Triage the 207 crash-shaped diagnostics outside `tests/` (types in S1 results). For each, read the code: fix the reachable ones, each with a test that fails without the fix; leave the rest in the baseline. Record the count of real defects found here. See "S3b outcome": 4 real defects, all fixed. | count recorded; each fix has its test; the suite is green | [x] |
 | S4 | Guard `--writebaseline`, the one command that can add entries. Add a `.claude/settings.json` PreToolUse hook that blocks a `basedpyright` command carrying `--writebaseline`, and `tests/test_types.py --write-baseline`, unless prefixed `ALLOW_BASELINE_WRITE=1`, and says to review the baseline diff. Document it in CLAUDE.md next to the code-review rule. A bare run needs no guard (S3 outcome). | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [x] |
-| S5 | **Operator:** review S3b's defect count, its three follow-ups and the first week of gate runs, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
+| S6 | S3b's follow-ups: a batch target with `local_address_prefix: null` is refused before the first cell. The other two are dropped, see "S6 outcome". | a test that fails without it; the suite is green | [x] |
+| S7 | Sampled triage of the remaining baseline: a seeded random 50 from `reportArgumentType`, `reportCallIssue` and `reportAttributeAccessIssue`, outside `tests/`, classified as in S3b. Fix what is real; record the rate and whether a full triage is worth it. | sample, seed and rate recorded; each fix has its test | [ ] |
+| S8 | Probe ruff's bugbear family (`B`): count findings by rule without changing the gate, read each one in the bug-shaped rules, and adopt only rules whose findings were real, fixed in the same change. | counts and the adopted rules recorded; a planted case per adopted rule fails | [ ] |
+| S5 | **Operator:** after S6–S8 and about a week of gate runs (watch for diagnostics that look new only because an edited line moved their column), review S3b's defect count and S7's rate, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
 
 ## S1 results (2026-12-03, ruff 0.17.6, basedpyright 1.40.2, 238 tracked `.py` files)
 
@@ -122,11 +125,13 @@ against the code and reproduced by a test that fails without its fix.
 
 The four defects:
 
-- **`controller_idle_percent` (`bgperf2.py`), a wrong result.** mpstat
+- **`controller_idle_percent` (`bgperf2.py`), a hidden busy host.** mpstat
   follows the locale. Under a comma-decimal locale (en_DK, de_DE, fr_FR) the
-  idle regex failed and the sampler thread died on its first sample, so the run
-  published `min_idle` at its starting 100: a fully idle controller, measured
-  by nothing. Never hit on this host (en_US). mpstat now runs under
+  idle regex failed and the sampler thread died on its first sample, so
+  `min_idle` stayed at its starting 100. By design that reads as "no
+  host-load finding" (`host_evidence()`), so a saturated controller went
+  unreported. (First written up here as "a wrong result, measured by
+  nothing"; S6 corrected that.) Never hit on this host (en_US). mpstat now runs under
   `LC_ALL=C`, and an unreadable sample is skipped with one warning. Tests:
   `tests/test_controller_idle.py`.
 - **`--local-address-prefix` /31 or /32, a late crash.** `gen_conf()` puts
@@ -165,7 +170,7 @@ Two caveats for S5:
 
 - Most false positives were reasoned from the code, not run; only the
   defects and a handful of false positives were constructed.
-- The two defects that mattered (a run reporting an idle controller, and a
+- The two defects that mattered (a busy controller going unreported, and a
   crash after containers are removed) were out of the unit suite's reach: it
   does not run the mpstat sampler (`tests/test_controller_threads.py` says so)
   and no test used a subnet smaller than /28.
@@ -199,6 +204,31 @@ S5 to schedule or drop:
 - **An mpstat that is never readable** (a different sysstat layout) still
   leaves `min_idle` at 100, with one warning line. Publishing it as unmeasured
   would need the stats writers to carry a reason.
+
+## S6 outcome (2026-12-03)
+
+- **Null batch subnet: fixed.** `check_batch_prefix_length()` refuses
+  `local_address_prefix:` with no value before the first cell, rather than
+  reading it as the default. Test in `tests/test_local_address_prefix.py`.
+- **Unsampled `min_idle`: dropped, by an existing decision.** `host_evidence()`
+  and the stats-row sentinel helper already say that `min_idle` at 100 is
+  left as it is, because "an idle host and an unsampled one lead to the same
+  finding: none". `summary.py` deliberately does not treat it as unsampled.
+  Publishing it as unmeasured would change the stats-row contract (column 14,
+  the graphs, the summary statistics and the comparison report's saturation
+  test) against that decision. The sampler fixes already remove the ways it
+  died, so the remaining case is an mpstat whose layout never parses, and it
+  prints a warning.
+- **Subnet capacity: dropped.** It fails loudly, if late, and an exact check
+  would duplicate `gen_conf()`'s address layout at every entry point.
+- **From S6's review:**
+  - The subnet guard now refuses explicit IPv6 addresses, and defaults that
+    run past the end of the address space.
+  - Batch refusals name the YAML keys, not the CLI flags.
+  - `--write-baseline` reports failure when basedpyright did not write.
+  - The hook's `ALLOW_BASELINE_WRITE=1` must be a whole word.
+  - The sampler warns again after a recovery.
+  - The never-readable `min_idle` limit is stated in its docstring.
 
 ## Notes
 

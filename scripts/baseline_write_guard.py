@@ -28,7 +28,10 @@ import re
 import sys
 
 FLAG = re.compile(r'--write-?baseline\b')
-ANNOUNCED = 'ALLOW_BASELINE_WRITE=1'
+# A whole word, so `ALLOW_BASELINE_WRITE=10` does not count. It is still
+# textual: `echo ALLOW_BASELINE_WRITE=1; basedpyright --writebaseline` passes.
+# That is accepted, since the variable then stands in the transcript anyway.
+ANNOUNCED = re.compile(r'(^|[\s;&|(])ALLOW_BASELINE_WRITE=1(?=\s|$)')
 REASON = (
     'This command carries --writebaseline or --write-baseline, which rewrite '
     '.basedpyright/baseline.json and can grandfather new type diagnostics. Fix '
@@ -47,7 +50,7 @@ def decision(payload):
     command = tool_input.get('command')
     if not isinstance(command, str):
         return None
-    if FLAG.search(command) and ANNOUNCED not in command:
+    if FLAG.search(command) and not ANNOUNCED.search(command):
         return {'hookSpecificOutput': {
             'hookEventName': 'PreToolUse',
             'permissionDecision': 'deny',

@@ -169,9 +169,47 @@ def test_a_batch_target_with_its_own_target_address_runs():
     bgperf2.check_batch_test(test)
 
 
+def test_a_batch_target_with_a_null_subnet_is_refused_before_the_first_cell():
+    """`local_address_prefix:` with no value reached gen_conf() as None at that
+    target's first cell, after earlier cells had run (static-checks S6)."""
+    test = {'name': 'subnet', 'neighbors': [4], 'prefixes': [100],
+            'filter_test': ['None'],
+            'targets': [{'name': 'bird'},
+                        {'name': 'bird', 'label': 'blank',
+                         'local_address_prefix': None}]}
+    with pytest.raises(SystemExit, match="test 'subnet': local_address_prefix is set with no value"):
+        bgperf2.check_batch_test(test)
+
+
 def test_a_batch_scenario_target_is_left_to_its_file():
     '''As `bench -f`: a scenario file lays out its own addresses.'''
     bgperf2.check_batch_prefix_length(
         {'name': 'subnet', 'targets': [{'name': 'bird', 'file': 's.yaml',
                                         'local_address_prefix': '10.10.0.0/31'}]},
         ['s.yaml'], None, None)
+
+
+def test_an_explicit_ipv6_address_is_refused():
+    """The prefix check alone let an IPv6 --target-local-address through."""
+    with pytest.raises(ValueError, match='--target-local-address must be an IPv4'):
+        bgperf2.check_local_address_prefix('10.10.0.0/16', ('2001:db8::1', None))
+    with pytest.raises(ValueError, match='--monitor-local-address must be an IPv4'):
+        bgperf2.check_local_address_prefix('10.10.0.0/16', (None, '2001:db8::1'))
+
+
+def test_a_default_past_the_end_of_the_address_space_is_refused():
+    """netaddr raises IndexError there, which no entry point catches."""
+    with pytest.raises(ValueError, match='no room for the default monitor'):
+        bgperf2.check_local_address_prefix('255.255.255.254/31', ('10.0.0.1', None))
+
+
+def test_a_batch_refusal_names_the_batch_keys():
+    test = {'name': 'subnet', 'neighbors': [1], 'prefixes': [100],
+            'filter_test': ['None'],
+            'targets': [{'name': 'bird', 'local_address_prefix': '10.10.0.0/30'}]}
+    with pytest.raises(SystemExit) as raised:
+        bgperf2.check_batch_test(test)
+    message = str(raised.value)
+    assert 'local_address_prefix 10.10.0.0/30' in message
+    assert 'target_local_address' in message
+    assert '--' not in message

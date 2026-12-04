@@ -1124,24 +1124,38 @@ def check_local_address_prefix(prefix, addresses=(None, None)):
 
     def given(flag, value):
         try:
-            return netaddr.IPAddress(value)
+            address = netaddr.IPAddress(value)
         except (netaddr.AddrFormatError, ValueError, TypeError):
+            address = None
+        if address is None or address.version != 4:
             raise ValueError('{0} must be an IPv4 address, got '
-                             '{1!r}'.format(flag, value)) from None
+                             '{1!r}'.format(flag, value))
+        return address
+
+    def default(name, base, offset):
+        # netaddr raises IndexError past either end of the address space.
+        try:
+            return base + offset
+        except IndexError:
+            raise ValueError(
+                '--local-address-prefix {0} leaves no room for the default {1} '
+                'address; use another prefix or give it explicitly'.format(
+                    prefix, name)) from None
 
     target_given, monitor_given = addresses
+    broadcast = network.broadcast
     if target_given:
         target = given('--target-local-address', target_given)
-    elif network.broadcast is None:
+    elif broadcast is None:
         raise ValueError(
             '--local-address-prefix {0} has no broadcast address, and the '
             'target defaults to the address below it: give '
             '--target-local-address, or a prefix of /29 or shorter (the '
             'default is 10.10.0.0/16)'.format(prefix))
     else:
-        target = network.broadcast - 1
+        target = default('target', broadcast, -1)
     monitor = (given('--monitor-local-address', monitor_given) if monitor_given
-               else network.ip + 2)
+               else default('monitor', network.ip, 2))
     if target == monitor:
         raise ValueError(
             '--local-address-prefix {0} puts the target and the monitor on one '
@@ -2107,11 +2121,14 @@ def controller_idle_percent(queue):
 
     mpstat formats numbers in the caller's locale, so it runs under
     `LC_ALL=C`: in a comma-decimal locale the row read `3,70 ... 93,10`, the
-    match failed and the thread died on its first sample, leaving the run's
-    `min_idle` at its starting 100 -- a fully idle controller, reported as a
-    measurement. An unreadable sample, or an mpstat that fails or is missing,
-    is skipped, said once, and the loop goes on. If no sample is ever readable, `min_idle` is still published as 100
-    (see docs/plans/static-checks.md, S3b outcome). Returns the thread.
+    match failed and the thread died on its first sample. `min_idle` then
+    stayed at its starting 100, which by design reads as "no finding" (see
+    `host_evidence()`), so a saturated controller went unreported. An
+    unreadable sample, or an mpstat that fails or is missing, is skipped and
+    the loop goes on; the first skip of each run of skips is said. If no
+    sample is ever readable (sysstat missing, an unknown layout), `min_idle`
+    still stays at 100 and so still reads as no finding: the warning is the
+    only trace (docs/plans/static-checks.md, S6 outcome). Returns the thread.
     '''
     env = dict(os.environ, LC_ALL='C')
 
@@ -2137,6 +2154,8 @@ def controller_idle_percent(queue):
                     print('controller idle: sample skipped, ' + problem)
                     warned = True
                 continue
+            # A later failure after a good sample is said again.
+            warned = False
             # A new dict per sample: the consumer may hold an earlier one.
             queue.put({'who': 'controller', 'idle': idle,
                        'time': datetime.datetime.now()})
@@ -4709,13 +4728,25 @@ def check_batch_prefix_length(test, scenarios, scope, diversity):
     for t in test['targets']:
         if t.get('file'):
             continue
+        # A key written with no value is refused, not read as the default:
+        # `batch_cell_args()` would pass the None on and `gen_conf()` would
+        # fail at this target's first cell, after earlier cells had run.
+        if 'local_address_prefix' in t and t['local_address_prefix'] is None:
+            sys.exit("test '{0}': local_address_prefix is set with no value; "
+                     'give a prefix such as 10.10.0.0/16, or remove the key '
+                     'for that default'.format(test['name']))
         try:
             check_local_address_prefix(
                 batch_local_address_prefix(t),
                 (batch_target_field(t, 'target_local_address'),
                  batch_target_field(t, 'monitor_local_address')))
         except ValueError as e:
-            sys.exit("test '{0}': {1}".format(test['name'], e))
+            # Name the batch keys the file uses, not the command-line flags.
+            message = str(e)
+            for flag in ('--local-address-prefix', '--target-local-address',
+                         '--monitor-local-address'):
+                message = message.replace(flag, flag[2:].replace('-', '_'))
+            sys.exit("test '{0}': {1}".format(test['name'], message))
     length = test.get('prefix_length')
     if length in (None, DEFAULT_PREFIX_LENGTH):
         try:

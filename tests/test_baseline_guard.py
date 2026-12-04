@@ -39,6 +39,8 @@ def decision(command):
     'python3 /abs/path/tests/test_types.py --write-baseline',
     'git status && venv/bin/basedpyright --writebaseline',
     'ALLOW_BASELINE_WRITE=0 venv/bin/basedpyright --writebaseline',
+    'ALLOW_BASELINE_WRITE=10 venv/bin/basedpyright --writebaseline',
+    'NOT_ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright --writebaseline',
     'venv/bin/python tests/test_types.py \\\n  --write-baseline',
     'cd tests; ../venv/bin/python -m test_types --write-baseline',
     'venv/bin/python -m tests.test_types --write-baseline',
@@ -117,3 +119,11 @@ def test_the_test_file_refuses_an_unannounced_rewrite_itself():
     assert result.returncode != 0
     assert 'ALLOW_BASELINE_WRITE=1' in result.stderr
     assert (REPO_ROOT / '.basedpyright' / 'baseline.json').read_bytes() == before
+
+
+def test_a_failed_rewrite_is_reported_as_one(monkeypatch):
+    """The committed file always exists, so its presence proved nothing."""
+    import test_types
+    monkeypatch.setattr(test_types, 'basedpyright', lambda *a, **k: subprocess.CompletedProcess(
+        a, 1, stdout='', stderr='No module named basedpyright'))
+    assert test_types.write_baseline() == 1

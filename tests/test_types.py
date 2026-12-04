@@ -53,9 +53,14 @@ def tracked():
 
 
 def report(result):
-    '''The JSON report, or a failure that says why there is none.'''
+    '''The JSON report, or a failure that says why there is none.
+
+    When the baseline it was given shrinks, basedpyright prints an
+    `updated ... went down by N` line before the report, even with
+    `--outputjson`, so the report starts at the first `{`.
+    '''
     try:
-        return json.loads(result.stdout)
+        return json.loads(result.stdout[result.stdout.index('{'):])
     except ValueError:
         pytest.fail('basedpyright gave no JSON report (is the venv bootstrapped '
                     'from the current lock?)\n' + result.stdout + result.stderr)
@@ -127,9 +132,12 @@ def test_the_baseline_method_catches_new_and_fixed_diagnostics(tmp_path):
     source.write_text(two.replace('return re.match("y", t).group(0)',
                                   'found = re.match("y", t)\n    return found.group(0) if found else ""'))
     shutil.copyfile(baseline, copy)
-    assert check(config, copy, cwd=tmp_path).returncode == 0
+    shrunk = check(config, copy, cwd=tmp_path)
+    assert shrunk.returncode == 0
     assert copy.read_bytes() != original
     assert baseline.read_bytes() == original
+    # The report is still readable when the run also announces the shrink.
+    assert report(shrunk)['summary']['filesAnalyzed'] == 1
 
 
 def write_baseline():

@@ -90,7 +90,7 @@ def push_plan(root):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or '').split('\n\n')[0])
     parser.add_argument('--repo', type=Path, default=ROOT)
     parser.add_argument('--check-only', action='store_true',
                         help='run the pre-push gate and stop without pushing')

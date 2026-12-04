@@ -3,7 +3,7 @@
 Status: active
 Strand: Engineering
 Updated: 2026-12-03
-Next: S3b, triage the 207 crash-shaped type diagnostics outside tests/, fixing the reachable ones.
+Next: S4, a hook that blocks an unannounced --writebaseline.
 Blocked on: none
 Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and an agent cannot grandfather new diagnostics with `--writebaseline` without saying so.
 
@@ -22,9 +22,9 @@ get there. Since S2 and S3, both run in the suite.
 | S1 | Probe: count ruff and basedpyright findings over the tracked Python from a separate tool environment, as pip-tools is run, without changing the lock; choose the S2 scope. | counts and choice recorded under "S1 results" | [x] |
 | S2 | Ruff, whole tree: pinned in the lock, `ruff.toml` selects F, E9 and RUF100 (stale `noqa`), and `tests/test_lint.py` runs it as part of the suite. The suite already runs in the hooks, bootstrap and the hosted workflow, so neither `quality_gate.py` nor the workflow needed a separate step. See "S2 outcome". | the tree test goes red on a planted unused import; a scope test fails if any tracked `.py` is not linted; the full suite is green | [x] |
 | S3 | A basedpyright baseline: pinned in the lock with its bundled Node wheel; `pyrightconfig.json` (`standard`, `tests/` on `extraPaths`); `.basedpyright/baseline.json` with the 1,243 existing diagnostics; and `tests/test_types.py`, which checks the tracked files against a temporary copy of the baseline. It fails on a diagnostic outside the baseline, on a baseline entry that no longer occurs, on a file count different from git's, and if the committed file changes. See "S3 outcome". | tests: a new diagnostic fails (checked by planting one in `stop.py`); a fixed one shrinks the copy and fails; the suite leaves the committed baseline byte-identical; the full suite is green | [x] |
-| S3b | Triage the 207 crash-shaped diagnostics outside `tests/` (types in S1 results). For each, read the code: fix the reachable ones, each with a test that fails without the fix; leave the rest in the baseline. Record the count of real defects found here. | count recorded; each fix has its test; the suite is green | [ ] |
+| S3b | Triage the 207 crash-shaped diagnostics outside `tests/` (types in S1 results). For each, read the code: fix the reachable ones, each with a test that fails without the fix; leave the rest in the baseline. Record the count of real defects found here. See "S3b outcome": 4 real defects, all fixed. | count recorded; each fix has its test; the suite is green | [x] |
 | S4 | Guard `--writebaseline`, the one command that can add entries. Add a `.claude/settings.json` PreToolUse hook that blocks a `basedpyright` command carrying `--writebaseline`, and `tests/test_types.py --write-baseline`, unless prefixed `ALLOW_BASELINE_WRITE=1`, and says to review the baseline diff. Document it in CLAUDE.md next to the code-review rule. A bare run needs no guard (S3 outcome). | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [ ] |
-| S5 | **Operator:** review S3b's defect count and the first week of gate runs, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
+| S5 | **Operator:** review S3b's defect count, its three follow-ups and the first week of gate runs, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
 
 ## S1 results (2026-12-03, ruff 0.17.6, basedpyright 1.40.2, 238 tracked `.py` files)
 
@@ -104,6 +104,77 @@ get there. Since S2 and S3, both run in the suite.
   `venv/` resolves imports the same way, and the file count has a denominator
   from git. `venv/bin/python tests/test_types.py --write-baseline` rewrites the
   baseline with that same scope.
+
+## S3b outcome (2026-12-03)
+
+Four read-only reviewers classified the 207 diagnostics in four groups by
+file. Each was told to build the triggering input where the code is pure,
+rather than argue unreachability. Every claimed defect was then checked
+against the code and reproduced by a test that fails without its fix.
+
+| Class | Count |
+| --- | --- |
+| Real defect, fixed | 4 |
+| Real, but only on an already-failing path (a worse error message) | 2 |
+| Not a runtime issue (the checker merged a dict's value types) | 68 |
+| False positive (an invariant the checker cannot follow) | 133 |
+
+The four defects:
+
+- **`controller_idle_percent` (`bgperf2.py`), a wrong result.** mpstat
+  follows the locale. Under a comma-decimal locale (en_DK, de_DE, fr_FR) the
+  idle regex failed and the sampler thread died on its first sample, so the run
+  published `min_idle` at its starting 100: a fully idle controller, measured
+  by nothing. Never hit on this host (en_US). mpstat now runs under
+  `LC_ALL=C`, and an unreadable sample is skipped with one warning. Tests:
+  `tests/test_controller_idle.py`.
+- **`--local-address-prefix` of /30 or smaller, or IPv6, a late crash.**
+  `gen_conf()` puts the target below the broadcast address, which a /31, /32
+  or IPv6 prefix lacks. So `bench` raised a TypeError after it had already
+  removed the previous run's containers. At /30, or with host bits set
+  (`10.10.0.4/29`), it rendered with the target on the monitor's address.
+  `check_local_address_prefix()` now refuses these at every entry point that
+  generates a scenario: `bench` and `config` without `-f`, and batch before the
+  first cell, skipping targets that name a scenario `file`.
+  Tests: `tests/test_local_address_prefix.py`. The diagnostic at the
+  `broadcast - 1` line stays in the baseline: the guard runs earlier, at the
+  entry point, where the checker cannot see it.
+- **`scripts/push.py` and `scripts/sink_parity_check.py` under `-OO`.**
+  `__doc__.split(...)` failed at startup when docstrings were stripped.
+  Nothing here runs them that way. Test: `tests/test_scripts_optimized.py`.
+
+Also found: `tests/test_types.py` misread its own report when the baseline
+shrinks, because basedpyright prints an `updated ...` line before the JSON. So
+the stale-entry case reported a missing venv. The toy-project test now covers
+that path.
+
+The error-path pair is `comparison_pressure.py:65-66`: a missing
+`MemAvailable` or `some avg10` line still raises the intended `ContractError`,
+but with a message about `NoneType` rather than the missing field. Left as is.
+
+Two caveats for S5:
+
+- Most false positives were reasoned from the code, not run; only the
+  defects and a handful of false positives were constructed.
+- The two defects that mattered (a run reporting an idle controller, and a
+  crash after containers are removed) were out of the unit suite's reach: it
+  does not run the mpstat sampler (`tests/test_controller_threads.py` says so)
+  and no test used a subnet smaller than /28.
+
+Follow-ups found while reviewing the fixes. Each predates this plan and is for
+S5 to schedule or drop:
+
+- **Subnet capacity.** The guard checks only that the target and monitor fit.
+  A /29 or /28 with more testers and receivers than it holds still passes, and
+  `gen_conf()` hands out addresses past the subnet, which fails late in Docker.
+  An exact check needs `gen_conf()`'s layout (testers, receivers and the
+  addresses it skips) at every entry point.
+- **A batch target with `local_address_prefix: null`** passes the checks and
+  fails at its first cell. `batch_local_address_prefix()` returns the stored
+  `None`.
+- **An mpstat that is never readable** (a different sysstat layout) still
+  leaves `min_idle` at 100, with one warning line. Publishing it as unmeasured
+  would need the stats writers to carry a reason.
 
 ## Notes
 

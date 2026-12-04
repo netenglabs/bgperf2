@@ -118,7 +118,7 @@ def speaker_rib(speaker, op, prefixes, nexthop):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])
     parser.add_argument('-n', '--prefixes', type=int, default=3000)
     parser.add_argument('--withdraw', type=int, default=None,
                         help='default: a third of --prefixes')

@@ -1,0 +1,78 @@
+'''The controller idle sampler reads mpstat in any host locale.
+
+Found by the basedpyright triage (static-checks S3b): `re.match(...).groups()`
+on the mpstat row. In a comma-decimal locale (en_DK, de_DE, fr_FR) mpstat
+prints `3,70 ... 93,10`, the match returned None, and the sampler thread died on
+its first sample. The run then published `min_idle` at its starting value of
+100: a fully idle controller, measured by nothing.
+'''
+import queue
+import threading
+import time
+
+import bgperf2
+
+C_LOCALE = '''Linux 7.0.0-44-generic (host) \t12/03/2026 \t_x86_64_\t(32 CPU)
+
+09:00:01 PM  CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+09:00:02 PM  all    3.70    0.00    1.20    0.00    0.00    0.10    0.00    0.00    0.00   94.90
+Average:     all    3.70    0.00    1.20    0.00    0.00    0.10    0.00    0.00    0.00   94.90
+'''
+COMMA_LOCALE = C_LOCALE.replace('.', ',')
+
+
+def test_the_idle_column_is_read_from_the_all_row():
+    assert bgperf2.mpstat_idle(C_LOCALE) == 94.90
+
+
+def test_an_unreadable_row_is_no_sample_rather_than_an_exception():
+    assert bgperf2.mpstat_idle(COMMA_LOCALE) is None
+    assert bgperf2.mpstat_idle('') is None
+
+
+def run_sampler(monkeypatch, outputs, samples):
+    '''Run the sampler against a fake mpstat; return the env it ran under,
+    whether the thread was still alive after `outputs` ran out, and the samples.'''
+    calls = []
+    exhausted = threading.Event()
+
+    def fake_check_output(argv, env=None):
+        calls.append(env)
+        if len(calls) >= len(outputs):
+            exhausted.set()
+            time.sleep(0.01)
+        return outputs[min(len(calls), len(outputs)) - 1].encode()
+
+    monkeypatch.setattr(bgperf2, 'check_output', fake_check_output)
+    bgperf2.controller_stop.clear()
+    q = queue.Queue()
+    thread = None
+    try:
+        thread = bgperf2.controller_idle_percent(q)
+        assert exhausted.wait(5), 'the sampler stopped calling mpstat'
+        alive = thread.is_alive()
+        got = []
+        deadline = time.time() + 5
+        while len(got) < samples and time.time() < deadline:
+            try:
+                got.append(q.get(timeout=0.05)['idle'])
+            except queue.Empty:
+                pass
+    finally:
+        bgperf2.controller_stop.set()
+        if thread is not None:
+            thread.join(timeout=5)
+    return calls, alive, got
+
+
+def test_mpstat_runs_in_the_c_locale(monkeypatch):
+    calls, _, _ = run_sampler(monkeypatch, [C_LOCALE], samples=1)
+    assert calls and all(env and env.get('LC_ALL') == 'C' for env in calls)
+
+
+def test_an_unreadable_sample_does_not_end_the_sampler(monkeypatch):
+    '''The first sample is unreadable, the second is not: the run still gets
+    a measured idle rather than the starting 100.'''
+    _, alive, got = run_sampler(monkeypatch, [COMMA_LOCALE, C_LOCALE], samples=1)
+    assert alive, 'the sampler thread died on an unreadable sample'
+    assert got and got[0] == 94.90

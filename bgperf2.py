@@ -1084,6 +1084,42 @@ def resolve_prefix_length(length, tester_type=None, distinct_prefixes=None,
                                   prefix_list_num, filter_test, addresses)
 
 
+def check_local_address_prefix(prefix):
+    '''Refuse a peering subnet whose target and monitor addresses `gen_conf()`
+    cannot place, before any container is touched.
+
+    The monitor takes the prefix's `.2` and testers count up from `.3`, both
+    from the address as written, and the target defaults to the address below
+    broadcast. A /31, a /32 or an IPv6 prefix has no broadcast address, so that
+    default raised a TypeError deep in `gen_conf()`, after `bench()` had
+    already removed the previous run's containers. A /30, or a prefix written
+    with host bits set (`10.10.0.4/29`), puts the target on the monitor's
+    address. /29 is the shortest subnet that holds both.
+
+    Not checked: whether the subnet also holds every tester and receiver of
+    the run (see docs/plans/static-checks.md, S3b outcome). `None` is left to
+    the caller.
+    '''
+    if prefix is None:
+        return
+    try:
+        network = netaddr.IPNetwork(prefix)
+    except (netaddr.AddrFormatError, ValueError, TypeError):
+        raise ValueError('--local-address-prefix must be an IPv4 prefix, '
+                         'got {0!r}'.format(prefix)) from None
+    if network.version != 4 or network.prefixlen > 29:
+        raise ValueError(
+            '--local-address-prefix {0} is too small for the peering subnet: '
+            'the target and the monitor need distinct addresses in it, so it '
+            'must be an IPv4 prefix of /29 or shorter (the default is '
+            '10.10.0.0/16)'.format(prefix))
+    if network.ip != network.network:
+        raise ValueError(
+            '--local-address-prefix {0} has host bits set: addresses are '
+            'counted from the address as written, so give the network '
+            'address, {1}'.format(prefix, network.cidr))
+
+
 def run_peering_addresses(args):
     '''The target and monitor addresses a run configured explicitly.
 
@@ -2026,18 +2062,46 @@ def remove_old_containers():
             dckr.remove_container(ctn_name, force=True)
 
 
+MPSTAT_IDLE = re.compile(r'.*all\s+.*\d+\s+(\d+\.\d+)')
+
+
+def mpstat_idle(text):
+    '''The %idle of the `all` row of `mpstat 1 1`, or None if it is not there.'''
+    lines = text.split('\n')
+    found = MPSTAT_IDLE.match(lines[3]) if len(lines) > 3 else None
+    return float(found.group(1)) if found else None
+
+
 def controller_idle_percent(queue):
-    '''collect stats on the whole machine that is running the tests'''
+    '''collect stats on the whole machine that is running the tests
+
+    mpstat formats numbers in the caller's locale, so it runs under
+    `LC_ALL=C`: in a comma-decimal locale the row read `3,70 ... 93,10`, the
+    match failed and the thread died on its first sample, leaving the run's
+    `min_idle` at its starting 100 -- a fully idle controller, reported as a
+    measurement. An unreadable sample is skipped, said once, and the loop goes
+    on. If no sample is ever readable, `min_idle` is still published as 100
+    (see docs/plans/static-checks.md, S3b outcome). Returns the thread.
+    '''
+    env = dict(os.environ, LC_ALL='C')
+
     def stats():
         output = {}
         output['who'] = 'controller'
+        warned = False
 
         while True:
             if controller_stop.is_set():
                 return
-            utilization = check_output(['mpstat', '1' ,'1']).decode('utf-8').split('\n')[3]
-            g = re.match(r'.*all\s+.*\d+\s+(\d+\.\d+)', utilization).groups()
-            output['idle'] = float(g[0])
+            text = check_output(['mpstat', '1', '1'], env=env).decode('utf-8')
+            idle = mpstat_idle(text)
+            if idle is None:
+                if not warned:
+                    print('controller idle: unreadable mpstat output, '
+                          'sample skipped: {0!r}'.format(text[:200]))
+                    warned = True
+                continue
+            output['idle'] = idle
             output['time'] = datetime.datetime.now()
             queue.put(output)
             # dont' sleep because mpstat is already taking 1 second to run
@@ -2045,6 +2109,7 @@ def controller_idle_percent(queue):
     t = Thread(target=stats)
     t.daemon = True
     t.start()
+    return t
 
 PREFLIGHT_SAMPLE_SECONDS = 0.5
 
@@ -4604,6 +4669,14 @@ def check_batch_prefix_length(test, scenarios, scope, diversity):
     checked, for the reason the scope is: a capacity that holds for the first
     entry and not the last is hours lost.
     '''
+    # As `bench()`: a scenario file lays out its own addresses.
+    for t in test['targets']:
+        if t.get('file'):
+            continue
+        try:
+            check_local_address_prefix(batch_local_address_prefix(t))
+        except ValueError as e:
+            sys.exit("test '{0}': {1}".format(test['name'], e))
     length = test.get('prefix_length')
     if length in (None, DEFAULT_PREFIX_LENGTH):
         try:
@@ -6957,6 +7030,10 @@ def config(args):
         args.prefix_num = resolve_prefix_scope(
             getattr(args, 'prefix_scope', None), args.neighbor_num,
             args.prefix_num, getattr(args, 'tester_type', None))
+    except ValueError as e:
+        sys.exit(str(e))
+    try:
+        check_local_address_prefix(getattr(args, 'local_address_prefix', None))
     except ValueError as e:
         sys.exit(str(e))
     # After the scope and the diversity, as in `bench()`: the capacity it

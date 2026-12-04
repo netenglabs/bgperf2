@@ -159,6 +159,11 @@ def bench(runtime, args):
                 args.prefix_num, getattr(args, 'tester_type', None))
         except ValueError as e:
             runtime.sys.exit(str(e))
+        try:
+            runtime.check_local_address_prefix(
+                getattr(args, 'local_address_prefix', None))
+        except ValueError as e:
+            runtime.sys.exit(str(e))
         # After the scope and the diversity, because the capacity it checks is
         # the number of distinct prefixes the fleet offers -- blocks times the
         # resolved per-peer count -- and both decide that.

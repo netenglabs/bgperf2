@@ -3,7 +3,7 @@
 Status: active
 Strand: Engineering
 Updated: 2026-12-03
-Next: S7, a seeded sample of 50 from the rest of the type baseline, to see whether a full triage pays.
+Next: S8, probe ruff's bugbear (`B`) rules and adopt only those whose findings were real.
 Blocked on: none
 Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and an agent cannot grandfather new diagnostics with `--writebaseline` without saying so.
 
@@ -25,7 +25,7 @@ get there. Since S2 and S3, both run in the suite.
 | S3b | Triage the 207 crash-shaped diagnostics outside `tests/` (types in S1 results). For each, read the code: fix the reachable ones, each with a test that fails without the fix; leave the rest in the baseline. Record the count of real defects found here. See "S3b outcome": 4 real defects, all fixed. | count recorded; each fix has its test; the suite is green | [x] |
 | S4 | Guard `--writebaseline`, the one command that can add entries. Add a `.claude/settings.json` PreToolUse hook that blocks a `basedpyright` command carrying `--writebaseline`, and `tests/test_types.py --write-baseline`, unless prefixed `ALLOW_BASELINE_WRITE=1`, and says to review the baseline diff. Document it in CLAUDE.md next to the code-review rule. A bare run needs no guard (S3 outcome). | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [x] |
 | S6 | S3b's follow-ups: a batch target with `local_address_prefix: null` is refused before the first cell. The other two are dropped, see "S6 outcome". | a test that fails without it; the suite is green | [x] |
-| S7 | Sampled triage of the remaining baseline: a seeded random 50 from `reportArgumentType`, `reportCallIssue` and `reportAttributeAccessIssue`, outside `tests/`, classified as in S3b. Fix what is real; record the rate and whether a full triage is worth it. | sample, seed and rate recorded; each fix has its test | [ ] |
+| S7 | Sampled triage of the remaining baseline: a seeded random 50 from `reportArgumentType`, `reportCallIssue` and `reportAttributeAccessIssue`, outside `tests/`, classified as in S3b. Fix what is real; record the rate and whether a full triage is worth it. | sample, seed and rate recorded; each fix has its test | [x] |
 | S8 | Probe ruff's bugbear family (`B`): count findings by rule without changing the gate, read each one in the bug-shaped rules, and adopt only rules whose findings were real, fixed in the same change. | counts and the adopted rules recorded; a planted case per adopted rule fails | [ ] |
 | S5 | **Operator:** after S6–S8 and about a week of gate runs (watch for diagnostics that look new only because an edited line moved their column), review S3b's defect count and S7's rate, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
 
@@ -229,6 +229,65 @@ S5 to schedule or drop:
   - The hook's `ALLOW_BASELINE_WRITE=1` must be a whole word.
   - The sampler warns again after a recovery.
   - The never-readable `min_idle` limit is stated in its docstring.
+
+## S7 outcome (2026-12-03)
+
+The population was 292 diagnostics outside `tests/`: 191
+`reportArgumentType`, 55 `reportCallIssue` and 46
+`reportAttributeAccessIssue`. The sample was 50 of them (28, 13 and 9), drawn
+with `random.Random(20261203).sample()` from the sorted
+`path:line:col rule message` lines of a baseline-free run. Two agents
+classified 25 each, as in S3b, and constructed inputs where the code is pure.
+
+| class | count |
+|---|---|
+| real | 1 |
+| error path only | 0 |
+| typing (inference or stub gap) | 44 |
+| false positive | 5 |
+
+The one real defect:
+
+- **openbgp policy lists, a late crash.** `openbgp.py`'s four filter
+  generators were stubs that returned None. `bench -t openbgp` with `-a`, `-c`,
+  `-e` or `-x` (or the same batch keys) raised `TypeError: write() argument
+  must be str, not None` in `write_config()`, after `bench()` had removed the
+  previous run's containers. `check_target_workload()` now refuses those flags
+  for openbgp at every entry point. A scenario file with `policy:` is refused
+  in `write_config()` before the file is written. The stubs and the policy
+  loop, which wrote BIRD syntax that openbgpd cannot read anyway, are gone.
+  The sample flagged one of four sibling lines; the baseline lost all four.
+  Tests: `tests/test_openbgp_policy.py`.
+
+S7's review, of the whole branch, raised four more points:
+- **Fixed:** a prefix written with host bits near the top of its block puts
+  the default monitor outside the subnet (`10.10.0.6/29` gives 10.10.0.8).
+  It is now refused. The review also asked to refuse explicit addresses
+  outside the subnet, but that layout is supported
+  (`prefix_length.walk_exclusions()` steps over them), so they are left
+  alone.
+- **Fixed:** a target and monitor collision now gives a hint that fits its
+  cause.
+- **Fixed:** the sampler pauses after any skipped sample, not only after a
+  failed mpstat.
+- **Fixed:** batch refusals name the YAML keys, which are passed in rather
+  than rewritten into the text afterwards.
+
+Rate: 1 in 50 (2%). A 95% interval runs from about 0.05% to 11%, or roughly
+0 to 30 of the 292. S3b's rate was about the same: 4 real in 207 (2%).
+
+Whether a full triage pays is for S5 to decide.
+- **Cost:** classifying the 50 took two agents about 180k tokens and under
+  three minutes each. The other ~240 lines would be about 900k tokens, plus a
+  check of each claimed defect.
+- **Likely yield:** about five defects. Every defect found so far was a crash
+  or a hidden condition reached only by an unusual input, not a wrong
+  number in a normal run.
+- **Alternative:** triage a file's baseline entries when that file is next
+  edited for another reason. That costs nothing extra, but it finds defects
+  only in files that happen to be touched.
+- **Recommendation:** run the full triage once, as its own step. It is cheap
+  compared with an operator reading one late crash.
 
 ## Notes
 

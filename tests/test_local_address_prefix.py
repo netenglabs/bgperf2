@@ -70,9 +70,35 @@ def test_a_usable_subnet_passes(prefix):
     bgperf2.check_local_address_prefix(prefix)
 
 
-@pytest.mark.parametrize('prefix', NO_BROADCAST[:2] + COLLIDING)
-def test_an_explicit_target_address_needs_no_default(prefix):
-    bgperf2.check_local_address_prefix(prefix, ('10.10.0.9', '10.10.0.2'))
+@pytest.mark.parametrize('prefix, addresses', [
+    ('10.10.0.0/31', ('10.10.0.1', '10.10.0.0')),
+    ('10.10.0.0/30', ('10.10.0.1', '10.10.0.2')),
+    ('10.10.0.4/29', ('10.10.0.5', '10.10.0.2'))])
+def test_an_explicit_target_address_needs_no_default(prefix, addresses):
+    bgperf2.check_local_address_prefix(prefix, addresses)
+
+
+def test_a_default_monitor_outside_the_subnet_is_refused():
+    """Host bits near the top of a /29: the default monitor is .8, past it.
+    It passed the guard and failed in Docker after the teardown."""
+    with pytest.raises(ValueError, match=r'default monitor on 10.10.0.8, outside the subnet.*10.10.0.0/29'):
+        bgperf2.check_local_address_prefix('10.10.0.6/29')
+
+
+def test_explicit_addresses_outside_the_subnet_are_left_alone():
+    """A supported layout: the prefix-length walk steps over them."""
+    bgperf2.check_local_address_prefix('10.10.0.0/16', ('1.0.0.1', '1.0.2.1'))
+
+
+@pytest.mark.parametrize('prefix, addresses, fix', [
+    ('10.10.0.0/30', (None, None), 'use a larger subnet'),
+    ('10.10.0.4/29', (None, None), r'write the prefix as its network address \(10.10.0.0/29\)'),
+    ('10.10.0.0/16', ('10.10.0.2', None), 'give the target a different address'),
+    ('10.10.0.0/29', (None, '10.10.0.6'), 'give the monitor a different address')])
+def test_a_collision_names_the_fix_for_its_cause(prefix, addresses, fix):
+    """One hint for every cause sent some users back to the same error."""
+    with pytest.raises(ValueError, match=fix):
+        bgperf2.check_local_address_prefix(prefix, addresses)
 
 
 def test_an_explicit_monitor_is_compared_with_the_default_target():

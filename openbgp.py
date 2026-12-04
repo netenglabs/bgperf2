@@ -101,44 +101,17 @@ fib-update no
         def gen_prefix_configs(n):
             pass
 
-        def gen_filter(name, match):
-            c = ['function {0}()'.format(name), '{']
-            for typ, name in match:
-                c.append(' if ! {0}() then return false;'.format(name))
-            c.append('return true;')
-            c.append('}')
-            return '\n'.join(c) + '\n'
-
-        def gen_prefix_filter(n, match):
-            pass
-
-        def gen_aspath_filter(n, match):
-            pass
-
-        def gen_community_filter(n, match):
-            pass      
-
-        def gen_ext_community_filter(n, match):
-            pass   
+        # This adapter has no policy generator: its filter functions were
+        # stubs, and `-x` and friends crashed here on `f.write(None)`. The
+        # flags are refused before teardown in check_target_workload(); this
+        # covers a scenario file, before anything is written.
+        if self.scenario_global_conf.get('policy'):
+            raise NotImplementedError(
+                'openbgp does not support scenario policies (policy: in the '
+                'scenario file)')
 
         with open('{0}/{1}'.format(self.host_dir, self.CONFIG_FILE_NAME), 'w') as f:
             f.write(config)
-
-            if 'policy' in self.scenario_global_conf:
-                for k, v in self.scenario_global_conf['policy'].items():
-                    match_info = []
-                    for i, match in enumerate(v['match']):
-                        n = '{0}_match_{1}'.format(k, i)
-                        if match['type'] == 'prefix':
-                            f.write(gen_prefix_filter(n, match))
-                        elif match['type'] == 'as-path':
-                            f.write(gen_aspath_filter(n, match))
-                        elif match['type'] == 'community':
-                            f.write(gen_community_filter(n, match))
-                        elif match['type'] == 'ext-community':
-                            f.write(gen_ext_community_filter(n, match))
-                        match_info.append((match['type'], n))
-                    f.write(gen_filter(k, match_info))
 
             for n in self.scenario_neighbors():
                 f.write(gen_neighbor_config(n))

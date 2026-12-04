@@ -131,3 +131,23 @@ def test_a_failure_after_a_good_sample_is_said_again(monkeypatch, capsys):
     otherwise pass in silence."""
     run_sampler(monkeypatch, [COMMA_LOCALE, C_LOCALE, COMMA_LOCALE, C_LOCALE], samples=2)
     assert capsys.readouterr().out.count('sample skipped') == 2
+
+
+def test_an_unreadable_sample_pauses_rather_than_spins(monkeypatch):
+    """An mpstat that returns unreadable text at once must not turn the
+    sampler into a busy loop on the controller it measures."""
+    calls = []
+
+    def instant(argv, env=None):
+        calls.append(argv)
+        return COMMA_LOCALE.encode()
+
+    monkeypatch.setattr(bgperf2, 'check_output', instant)
+    bgperf2.controller_stop.clear()
+    thread = bgperf2.controller_idle_percent(queue.Queue())
+    try:
+        time.sleep(0.5)
+    finally:
+        bgperf2.controller_stop.set()
+        thread.join(timeout=5)
+    assert len(calls) <= 2, '{0} mpstat calls in half a second'.format(len(calls))

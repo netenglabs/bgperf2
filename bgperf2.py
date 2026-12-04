@@ -1084,14 +1084,24 @@ def resolve_prefix_length(length, tester_type=None, distinct_prefixes=None,
                                   prefix_list_num, filter_test, addresses)
 
 
-def check_local_address_prefix(prefix, addresses=(None, None)):
-    '''Refuse a peering subnet whose default target or monitor address
-    `gen_conf()` cannot place, before any container is touched.
+# How the refusals name the three settings: the command-line flags, or the
+# batch file's keys.
+LOCAL_ADDRESS_FLAGS = ('--local-address-prefix', '--target-local-address',
+                       '--monitor-local-address')
+LOCAL_ADDRESS_KEYS = ('local_address_prefix', 'target_local_address',
+                      'monitor_local_address')
+
+
+def check_local_address_prefix(prefix, addresses=(None, None),
+                               names=LOCAL_ADDRESS_FLAGS):
+    '''Refuse a peering subnet whose target or monitor address `gen_conf()`
+    cannot place, before any container is touched.
 
     `addresses` is `run_peering_addresses()`: the target and monitor
     addresses the run gave explicitly. For the ones it did not give, this
     computes what `gen_conf()` will: the target below the broadcast address,
-    the monitor at the address as written plus two.
+    the monitor at the address as written plus two. `names` are what the
+    messages call the prefix and the two addresses.
 
     - A defaulted target on a /31 or /32 has no broadcast address, so
       `gen_conf()` raised a TypeError after `bench()` had already removed the
@@ -1099,69 +1109,86 @@ def check_local_address_prefix(prefix, addresses=(None, None)):
     - The target and the monitor, each given or defaulted, can land on one
       address: a /30 (`10.10.0.0/30`), a prefix written with host bits set
       (`10.10.0.4/29`), or an explicit address equal to the other's default.
+    - A prefix written with host bits near the top of its block puts the
+      default monitor outside the subnet (`10.10.0.6/29` puts it on
+      10.10.0.8), where Docker cannot attach it. An explicit address outside
+      the subnet is left alone: that layout is supported.
     - The flag is documented IPv4, and the addresses double as BGP router
       IDs, which are 32-bit, so an IPv6 prefix renders a scenario no daemon
       can run. It was never supported; now it is refused before the
       containers go rather than after.
 
     Only those are refused, plus addresses that do not parse. A prefix such as
-    `10.10.5.0/16`, whose defaults do not collide, runs as it always has.
-    Not checked: whether the subnet also holds every tester and receiver of
-    the run (see docs/plans/static-checks.md, S3b outcome). `None` is left to
-    the caller.
+    `10.10.5.0/16`, whose defaults fit, runs as it always has. Not checked:
+    whether the subnet also holds every tester and receiver of the run (see
+    docs/plans/static-checks.md, S6 outcome). `None` is left to the caller.
     '''
+    prefix_name, target_name, monitor_name = names
     if prefix is None:
         return
     try:
         network = netaddr.IPNetwork(prefix)
     except (netaddr.AddrFormatError, ValueError, TypeError):
-        raise ValueError('--local-address-prefix must be an IPv4 prefix such '
-                         'as 10.10.0.0/16, got {0!r}'.format(prefix)) from None
+        raise ValueError('{0} must be an IPv4 prefix such as 10.10.0.0/16, '
+                         'got {1!r}'.format(prefix_name, prefix)) from None
     if network.version != 4:
-        raise ValueError('--local-address-prefix must be an IPv4 prefix: its '
-                         'addresses are also the BGP router IDs, got '
-                         '{0}'.format(prefix))
+        raise ValueError('{0} must be an IPv4 prefix: its addresses are also '
+                         'the BGP router IDs, got {1}'.format(prefix_name, prefix))
 
-    def given(flag, value):
+    def given(name, value):
         try:
             address = netaddr.IPAddress(value)
         except (netaddr.AddrFormatError, ValueError, TypeError):
             address = None
         if address is None or address.version != 4:
             raise ValueError('{0} must be an IPv4 address, got '
-                             '{1!r}'.format(flag, value))
+                             '{1!r}'.format(name, value))
         return address
 
-    def default(name, base, offset):
+    def default(role, base, offset):
         # netaddr raises IndexError past either end of the address space.
         try:
             return base + offset
         except IndexError:
             raise ValueError(
-                '--local-address-prefix {0} leaves no room for the default {1} '
-                'address; use another prefix or give it explicitly'.format(
-                    prefix, name)) from None
+                '{0} {1} leaves no room for the default {2} address; use '
+                'another prefix or give it explicitly'.format(
+                    prefix_name, prefix, role)) from None
 
     target_given, monitor_given = addresses
     broadcast = network.broadcast
     if target_given:
-        target = given('--target-local-address', target_given)
+        target = given(target_name, target_given)
     elif broadcast is None:
         raise ValueError(
-            '--local-address-prefix {0} has no broadcast address, and the '
-            'target defaults to the address below it: give '
-            '--target-local-address, or a prefix of /29 or shorter (the '
-            'default is 10.10.0.0/16)'.format(prefix))
+            '{0} {1} has no broadcast address, and the target defaults to the '
+            'address below it: give {2}, or a prefix of /29 or shorter (the '
+            'default is 10.10.0.0/16)'.format(prefix_name, prefix, target_name))
     else:
         target = default('target', broadcast, -1)
-    monitor = (given('--monitor-local-address', monitor_given) if monitor_given
+    monitor = (given(monitor_name, monitor_given) if monitor_given
                else default('monitor', network.ip, 2))
-    if target == monitor:
+
+    # Only a defaulted address: an explicit one outside the subnet is a
+    # supported layout (`prefix_length.walk_exclusions()` steps over it).
+    if not monitor_given and monitor not in network:
         raise ValueError(
-            '--local-address-prefix {0} puts the target and the monitor on one '
-            'address, {1}: use a larger subnet, its network address ({2}), or '
-            'give --target-local-address or --monitor-local-address'.format(
-                prefix, target, network.cidr))
+            '{0} {1} puts the default monitor on {2}, outside the subnet, '
+            'where Docker cannot attach it: write the prefix as its network '
+            'address ({3}), or give {4}'.format(
+                prefix_name, prefix, monitor, network.cidr, monitor_name))
+
+    if target == monitor:
+        if target_given or monitor_given:
+            fix = 'give the {0} a different address'.format(
+                'monitor' if monitor_given else 'target')
+        elif network.ip != network.network:
+            fix = 'write the prefix as its network address ({0})'.format(network.cidr)
+        else:
+            fix = 'use a larger subnet, such as a /29, or give {0}'.format(target_name)
+        raise ValueError(
+            '{0} {1} puts the target and the monitor on one address, {2}: '
+            '{3}'.format(prefix_name, prefix, target, fix))
 
 
 def run_peering_addresses(args):
@@ -2145,7 +2172,6 @@ def controller_idle_percent(queue):
                 # Missing, killed or failing: skipped like an unreadable
                 # sample, with a pause so a missing binary does not spin.
                 problem, idle = 'mpstat failed: {0!r}'.format(e), None
-                controller_stop.wait(1)
             else:
                 problem = 'unreadable mpstat output: {0!r}'.format(text[:200])
                 idle = mpstat_idle(text)
@@ -2153,6 +2179,9 @@ def controller_idle_percent(queue):
                 if not warned:
                     print('controller idle: sample skipped, ' + problem)
                     warned = True
+                # Pause on any skip: an mpstat that returns at once would
+                # otherwise spin this thread on the controller it measures.
+                controller_stop.wait(1)
                 continue
             # A later failure after a good sample is said again.
             warned = False
@@ -4739,14 +4768,10 @@ def check_batch_prefix_length(test, scenarios, scope, diversity):
             check_local_address_prefix(
                 batch_local_address_prefix(t),
                 (batch_target_field(t, 'target_local_address'),
-                 batch_target_field(t, 'monitor_local_address')))
+                 batch_target_field(t, 'monitor_local_address')),
+                LOCAL_ADDRESS_KEYS)
         except ValueError as e:
-            # Name the batch keys the file uses, not the command-line flags.
-            message = str(e)
-            for flag in ('--local-address-prefix', '--target-local-address',
-                         '--monitor-local-address'):
-                message = message.replace(flag, flag[2:].replace('-', '_'))
-            sys.exit("test '{0}': {1}".format(test['name'], message))
+            sys.exit("test '{0}': {1}".format(test['name'], e))
     length = test.get('prefix_length')
     if length in (None, DEFAULT_PREFIX_LENGTH):
         try:
@@ -7046,15 +7071,26 @@ def check_generator_matches_workload(args):
             '--mrt-file was given'.format(tester))
 
 
+POLICY_LIST_FIELDS = ('as_path_list_num', 'prefix_list_num', 'community_list_num',
+                      'ext_community_list_num')
+
+
 def check_target_workload(args):
     """Reject unsupported adapter controls before config writes or teardown."""
     target = getattr(args, 'target', None)
+    # openbgp's adapter has no policy generator (its filter functions are
+    # stubs), so -a/-e/-c/-x crashed in write_config() with `write() argument
+    # must be str, not None`, after the previous run's containers were
+    # removed. Found by the type-baseline sample (static-checks S7).
+    if target == 'openbgp' and any(
+            getattr(args, field, 0) not in (None, 0) for field in POLICY_LIST_FIELDS):
+        sys.exit('openbgp does not support policy lists '
+                 '(-a/-e/-c/-x and their batch keys)')
     if target not in ('rustbgpd', 'holo', 'zebra-rs', 'bio-routing', 'maghemite'):
         return
     if (getattr(args, 'filter_test', None) not in (None, 'None')
             or getattr(args, 'threads', None) is not None
-            or any(getattr(args, field, 0) not in (None, 0) for field in (
-                'as_path_list_num', 'prefix_list_num', 'community_list_num', 'ext_community_list_num'))
+            or any(getattr(args, field, 0) not in (None, 0) for field in POLICY_LIST_FIELDS)
             or getattr(args, 'file', None)
             or getattr(args, 'target_config_file', None)):
         sys.exit(f'{target} supports permit-all IPv4 loading without filters, '

@@ -316,6 +316,11 @@ def bench(runtime, args):
             # (bgperf2-urp): `resolve_receivers()` guards every path that
             # builds a scenario; this guards the one path handed one.
             runtime.scenario_receivers(early)
+            # openbgp has no policy generator; its write_config() refuses a
+            # policy too, but only after the teardown (static-checks S8).
+            if getattr(args, 'target', None) == 'openbgp' and early.get('policy'):
+                raise ValueError('openbgp does not support scenario policies '
+                                 '(policy: in the scenario file)')
             if getattr(args, 'pin', None):
                 # A remote target is not a container bgperf2 starts, so there
                 # is nothing to give its cores to, and the scenario says how

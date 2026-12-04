@@ -239,3 +239,11 @@ def test_a_batch_refusal_names_the_batch_keys():
     assert 'local_address_prefix 10.10.0.0/30' in message
     assert 'target_local_address' in message
     assert '--' not in message
+
+
+def test_a_default_monitor_on_the_broadcast_address_is_refused():
+    """`10.10.0.5/29`: target .6, monitor .7, the broadcast address. The
+    advice, `10.10.0.0/29`, then passes."""
+    with pytest.raises(ValueError, match=r'default monitor on 10.10.0.7, the broadcast address.*10.10.0.0/29'):
+        bgperf2.check_local_address_prefix('10.10.0.5/29')
+    bgperf2.check_local_address_prefix('10.10.0.0/29')

@@ -74,7 +74,9 @@ class EosTarget(Eos, Target):
         i= dckr.exec_create(container=self.name, cmd=version, stderr=True)
         results = json.loads(dckr.exec_start(i['Id'], stream=False, detach=False).decode('utf-8'))
 
-        return results['version'].strip('(engineering build)')
+        # A suffix, not strip()'s character set: that also ate any of
+        # '(engineering build)' from either end of the version itself.
+        return results['version'].removesuffix('(engineering build)').strip()
 
 
 

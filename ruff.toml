@@ -1,12 +1,18 @@
-# Lint scope for the quality gate (tests/test_lint.py). Only pyflakes (F) and
-# syntax errors (E9): the findings that are bugs or dead code, not style. Widen
-# one rule family at a time, each with a count and its own commit. No formatter.
+# Lint scope for the quality gate (tests/test_lint.py): pyflakes (F), syntax
+# errors (E9), and the three bugbear rules whose findings here were real
+# (static-checks S8). Only findings that are bugs or dead code, not style.
+# Widen one rule at a time, each with a count, a planted case in
+# tests/test_lint.py, and its own commit. No formatter.
 target-version = "py314"
 
 [lint]
 # RUF100 reports a `# noqa` that no longer suppresses anything, so a stale
 # suppression cannot hide the next real finding on that line.
-select = ["F", "E9", "RUF100"]
+# B005 `.strip()` with a multi-character string (a character set, not a
+#   suffix); B017 `pytest.raises(Exception)`, which passes on any error;
+# B026 a star-arg after a keyword argument, which binds before it.
+# The other bugbear rules found nothing real; see the S8 outcome.
+select = ["F", "E9", "RUF100", "B005", "B017", "B026"]
 # Codes named in existing `# noqa` comments that document intent under rules
 # this config does not enable; RUF100 leaves those comments alone.
 external = ["BLE001"]

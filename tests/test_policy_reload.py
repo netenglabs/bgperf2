@@ -577,7 +577,7 @@ class TestTheEvents:
 
     def test_a_sample_before_convergence_is_refused(self):
         r = self.recorder()
-        with pytest.raises(Exception):
+        with pytest.raises(MeasurementEventError, match='convergence'):
             r.observe(9.0, 1_000)
 
     def test_the_metrics_carry_both_counts_and_the_interval(self):

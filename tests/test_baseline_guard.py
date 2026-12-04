@@ -61,6 +61,9 @@ def test_an_unannounced_rewrite_is_denied(command):
     'ALLOW_BASELINE_WRITE=1 venv/bin/python tests/test_types.py --write-baseline',
     'ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright --writebaseline',
     'env ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright --writebaseline',
+    'export ALLOW_BASELINE_WRITE=1; venv/bin/basedpyright --writebaseline',
+    "env 'ALLOW_BASELINE_WRITE=1' venv/bin/basedpyright --writebaseline",
+    'bash -c "ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright --writebaseline"',
     'ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright \\\n  --writebaseline',
     # A commit that says why, as CLAUDE.md asks, cites the announced command.
     'git commit -m "types: grandfather X; ran ALLOW_BASELINE_WRITE=1 '

@@ -54,3 +54,20 @@ def test_the_empty_policy_gen_conf_always_writes_still_configures(tmp_path):
     t = target(tmp_path, {})
     t.write_config()
     assert 'allow to any' in (tmp_path / OpenBGPTarget.CONFIG_FILE_NAME).read_text()
+
+
+def test_bench_refuses_a_scenario_policy_before_the_teardown(tmp_path, monkeypatch):
+    """`bench -t openbgp -f` with a `policy:` block reached write_config()
+    only after the previous run's containers were removed."""
+    scenario = tmp_path / 'scenario.yaml'
+    scenario.write_text('target: {as: 1000}\n'
+                        'policy: {p1: {match: [{type: community, value: [1:1]}]}}\n')
+    torn_down = []
+    monkeypatch.setattr(bgperf2, 'remove_target_containers', lambda: torn_down.append(True))
+    monkeypatch.setattr(bgperf2, 'remove_old_containers', lambda: torn_down.append(True))
+    args = Namespace(single_table=False, file=str(scenario), dir=str(tmp_path),
+                     bench_name='x', docker_network_name=None, repeat=True,
+                     target='openbgp')
+    with pytest.raises(SystemExit, match='openbgp does not support scenario policies'):
+        bgperf2.bench(args)
+    assert not torn_down

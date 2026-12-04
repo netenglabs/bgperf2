@@ -8,6 +8,8 @@ untracked scratch script cannot block a commit it is not part of.
 import subprocess
 import sys
 
+import pytest
+
 from conftest import REPO_ROOT
 
 CONFIG = REPO_ROOT / 'ruff.toml'
@@ -57,3 +59,17 @@ def test_the_configured_rules_catch_an_unused_import(tmp_path):
     planted.write_text('import os\nprint(os.sep)\n')
     clean = ruff('--config', str(CONFIG), str(planted), cwd=tmp_path)
     assert clean.returncode == 0, clean.stdout + clean.stderr
+
+
+@pytest.mark.parametrize('code, source', [
+    # B005 fires only when the characters repeat, as eos.py's did.
+    ('B005', "version = '4.30.0F (engineering build)'\nversion.strip('(engineering build)')\n"),
+    ('B017', 'import pytest\n\n\ndef test_x():\n    with pytest.raises(Exception):\n        pass\n'),
+    ('B026', 'def f(*a, **k):\n    pass\n\n\nf(k=1, *(2,))\n'),
+])
+def test_each_adopted_bugbear_rule_catches_its_case(tmp_path, code, source):
+    """Each rule adopted in static-checks S8 still fires under this config."""
+    planted = tmp_path / 'test_planted.py'
+    planted.write_text(source)
+    caught = ruff('--config', str(CONFIG), str(planted), cwd=tmp_path)
+    assert caught.returncode == 1 and code in caught.stdout, caught.stdout + caught.stderr

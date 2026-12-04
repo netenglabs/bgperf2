@@ -103,8 +103,9 @@ fib-update no
 
         # This adapter has no policy generator: its filter functions were
         # stubs, and `-x` and friends crashed here on `f.write(None)`. The
-        # flags are refused before teardown in check_target_workload(); this
-        # covers a scenario file, before anything is written.
+        # flags are refused before teardown in check_target_workload(), and a
+        # scenario policy in run_lifecycle.bench(); this is the backstop for
+        # any other caller, before anything is written.
         if self.scenario_global_conf.get('policy'):
             raise NotImplementedError(
                 'openbgp does not support scenario policies (policy: in the '

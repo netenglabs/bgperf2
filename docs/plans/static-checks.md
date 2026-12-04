@@ -3,7 +3,7 @@
 Status: active
 Strand: Engineering
 Updated: 2026-12-03
-Next: S8, probe ruff's bugbear (`B`) rules and adopt only those whose findings were real.
+Next: S5 (operator), after about a week of gate runs: review S3b, S7 and S8, then close the plan or pick a follow-up.
 Blocked on: none
 Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and an agent cannot grandfather new diagnostics with `--writebaseline` without saying so.
 
@@ -26,7 +26,7 @@ get there. Since S2 and S3, both run in the suite.
 | S4 | Guard `--writebaseline`, the one command that can add entries. Add a `.claude/settings.json` PreToolUse hook that blocks a `basedpyright` command carrying `--writebaseline`, and `tests/test_types.py --write-baseline`, unless prefixed `ALLOW_BASELINE_WRITE=1`, and says to review the baseline diff. Document it in CLAUDE.md next to the code-review rule. A bare run needs no guard (S3 outcome). | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [x] |
 | S6 | S3b's follow-ups: a batch target with `local_address_prefix: null` is refused before the first cell. The other two are dropped, see "S6 outcome". | a test that fails without it; the suite is green | [x] |
 | S7 | Sampled triage of the remaining baseline: a seeded random 50 from `reportArgumentType`, `reportCallIssue` and `reportAttributeAccessIssue`, outside `tests/`, classified as in S3b. Fix what is real; record the rate and whether a full triage is worth it. | sample, seed and rate recorded; each fix has its test | [x] |
-| S8 | Probe ruff's bugbear family (`B`): count findings by rule without changing the gate, read each one in the bug-shaped rules, and adopt only rules whose findings were real, fixed in the same change. | counts and the adopted rules recorded; a planted case per adopted rule fails | [ ] |
+| S8 | Probe ruff's bugbear family (`B`): count findings by rule without changing the gate, read each one in the bug-shaped rules, and adopt only rules whose findings were real, fixed in the same change. | counts and the adopted rules recorded; a planted case per adopted rule fails | [x] |
 | S5 | **Operator:** after S6–S8 and about a week of gate runs (watch for diagnostics that look new only because an edited line moved their column), review S3b's defect count and S7's rate, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
 
 ## S1 results (2026-12-03, ruff 0.17.6, basedpyright 1.40.2, 238 tracked `.py` files)
@@ -288,6 +288,54 @@ Whether a full triage pays is for S5 to decide.
   only in files that happen to be touched.
 - **Recommendation:** run the full triage once, as its own step. It is cheap
   compared with an operator reading one late crash.
+
+## S8 outcome (2026-12-04)
+
+ruff's `B` family over the tracked files gave 56 findings. Every one in the
+rules below was read, and the zip and closure findings were classified by an
+agent:
+
+| rule | src | tests | verdict |
+|---|---|---|---|
+| B005 `.strip()` with a multi-character string | 1 | 0 | real, adopted |
+| B017 `pytest.raises(Exception)` | 0 | 3 | real test weakness, adopted |
+| B026 star-arg after a keyword | 1 | 0 | latent, adopted |
+| B023 loop variable in a closure | 8 | 1 | all FP: each closure is used in its own iteration |
+| B905 `zip()` without `strict=` | 13 | 19 | 0 real: 28 equal by construction, 4 meant to be unequal |
+| B904 `raise` in `except` without `from` | 6 | 0 | traceback style only; not adopted |
+| B007 unused loop variable | 3 | 1 | style; not adopted |
+
+Fixes:
+- **`eos.py`:** `.strip('(engineering build)')` stripped that character set
+  from both ends, so a version ending in one of those characters lost it.
+  `4.33.0F-dbg` read as `4.33.0F-`. It is now a `removesuffix`. Test:
+  `tests/test_eos_version.py`.
+- **`recipe_worker.py`:** `start(container=container, *args)` reads as if
+  `*args` came after `container`, but Python binds it first. It is now
+  written `start(*args, container=container)`, which binds the same way. No
+  caller passes extra arguments today. Passing `container` by position
+  instead broke a test fake that accepts only keywords; the gate caught it.
+- **Three tests named their exceptions.**
+  - `test_image_resolves_before_containers_are_torn_down` passed on any
+    error after resolution. It now stops the run at resolution with its own
+    exception.
+  - The other two expect `JSONDecodeError` and `MeasurementEventError`.
+
+`ruff.toml` selects `B005`, `B017` and `B026`, each with a planted case in
+`tests/test_lint.py`. One near-miss for S5: `tests/test_tester_attributes.py:86`
+zips two neighbour lists with no length check of its own. The lists are equal
+today, and `strict=True` there would turn a future silent skip into a
+failure.
+
+From S8's review:
+- A defaulted monitor on the broadcast address (`10.10.0.5/29`) is refused,
+  like one outside the subnet.
+- `bench -t openbgp -f` with a scenario `policy:` is refused before the
+  teardown.
+- The hook accepts `export ALLOW_BASELINE_WRITE=1;` and quoted forms.
+- A new idle sampler retires older ones. A sampler that missed a
+  set-then-cleared `controller_stop` used to keep running mpstat beside the
+  new one.
 
 ## Notes
 

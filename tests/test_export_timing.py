@@ -512,7 +512,7 @@ def test_an_answer_that_cannot_be_read_raises_rather_than_reporting_zero():
     produce the same measurement."""
     receiver = a_receiver(b'not json')
 
-    with pytest.raises(Exception):
+    with pytest.raises(json.JSONDecodeError):
         receiver.accepted_prefixes()
 
 

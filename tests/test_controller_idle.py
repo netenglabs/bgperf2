@@ -151,3 +151,22 @@ def test_an_unreadable_sample_pauses_rather_than_spins(monkeypatch):
         bgperf2.controller_stop.set()
         thread.join(timeout=5)
     assert len(calls) <= 2, '{0} mpstat calls in half a second'.format(len(calls))
+
+
+def test_a_new_sampler_retires_an_older_one(monkeypatch):
+    """controller_stop is cleared at the next run's start; a sampler that
+    missed the set would otherwise keep running mpstat beside the new one."""
+    def missing(argv, env=None):
+        raise FileNotFoundError('mpstat')
+
+    monkeypatch.setattr(bgperf2, 'check_output', missing)
+    bgperf2.controller_stop.clear()
+    old = bgperf2.controller_idle_percent(queue.Queue())
+    new = bgperf2.controller_idle_percent(queue.Queue())
+    try:
+        old.join(timeout=3)
+        assert not old.is_alive(), 'the older sampler outlived a newer one'
+        assert new.is_alive()
+    finally:
+        bgperf2.controller_stop.set()
+        new.join(timeout=5)

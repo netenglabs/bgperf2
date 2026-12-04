@@ -300,8 +300,13 @@ class TestSecondRoundFixes:
         monkeypatch.setattr(bgperf2, 'remove_target_containers',
                             lambda: order.append('teardown'))
         monkeypatch.setattr(bgperf2, 'remove_old_containers', lambda: order.append('teardown'))
-        monkeypatch.setattr(bgperf2, 'target_image',
-                            lambda *a, **k: order.append('resolve') or 'img')
+        class Resolved(Exception):
+            '''Stops the run at resolution: the ordering is all this checks.'''
+
+        def resolve(*a, **k):
+            order.append('resolve')
+            raise Resolved
+        monkeypatch.setattr(bgperf2, 'target_image', resolve)
         # `repeat=True` asks Docker for leftover pinned testers; without this
         # the test read the host's real containers, and failed whenever a
         # pinned run had left its testers behind.
@@ -319,7 +324,7 @@ class TestSecondRoundFixes:
                          tester_type='bird', mrt_file=None, mrt_injector=None,
                          prefix_scope='per-peer', path_diversity=1,
                          receivers=0)
-        with pytest.raises(Exception):
+        with pytest.raises(Resolved):
             bgperf2.bench(args)
         assert order and order[0] == 'resolve', \
             'containers were torn down before the image was resolved: {0}'.format(order)

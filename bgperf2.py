@@ -1111,7 +1111,8 @@ def check_local_address_prefix(prefix, addresses=(None, None),
       (`10.10.0.4/29`), or an explicit address equal to the other's default.
     - A prefix written with host bits near the top of its block puts the
       default monitor outside the subnet (`10.10.0.6/29` puts it on
-      10.10.0.8), where Docker cannot attach it. An explicit address outside
+      10.10.0.8), where Docker cannot attach it, or on its broadcast address
+      (`10.10.0.5/29` puts it on 10.10.0.7), which is no host's address. An explicit address outside
       the subnet is left alone: that layout is supported.
     - The flag is documented IPv4, and the addresses double as BGP router
       IDs, which are 32-bit, so an IPv6 prefix renders a scenario no daemon
@@ -1171,12 +1172,14 @@ def check_local_address_prefix(prefix, addresses=(None, None),
 
     # Only a defaulted address: an explicit one outside the subnet is a
     # supported layout (`prefix_length.walk_exclusions()` steps over it).
-    if not monitor_given and monitor not in network:
+    if not monitor_given and (monitor not in network or monitor == broadcast):
         raise ValueError(
-            '{0} {1} puts the default monitor on {2}, outside the subnet, '
-            'where Docker cannot attach it: write the prefix as its network '
-            'address ({3}), or give {4}'.format(
-                prefix_name, prefix, monitor, network.cidr, monitor_name))
+            '{0} {1} puts the default monitor on {2}, {3}: write the prefix '
+            'as its network address ({4}), or give {5}'.format(
+                prefix_name, prefix, monitor,
+                'the broadcast address' if monitor == broadcast
+                else 'outside the subnet, where Docker cannot attach it',
+                network.cidr, monitor_name))
 
     if target == monitor:
         if target_given or monitor_given:
@@ -2143,6 +2146,10 @@ def mpstat_idle(text):
     return float(found.group(1)) if found else None
 
 
+# Bumped by each controller_idle_percent(); an older sampler sees it and ends.
+_idle_sampler_generation = [0]
+
+
 def controller_idle_percent(queue):
     '''collect stats on the whole machine that is running the tests
 
@@ -2155,15 +2162,23 @@ def controller_idle_percent(queue):
     the loop goes on; the first skip of each run of skips is said. If no
     sample is ever readable (sysstat missing, an unknown layout), `min_idle`
     still stays at 100 and so still reads as no finding: the warning is the
-    only trace (docs/plans/static-checks.md, S6 outcome). Returns the thread.
+    only trace (docs/plans/static-checks.md, S6 outcome).
+
+    Starting a sampler retires any earlier one. `controller_stop` is cleared
+    at the next run's start, and a thread that was inside mpstat's second
+    when it was set and cleared would never see it. Before S6 a missing
+    mpstat ended the thread at once; now it loops, so that race matters.
+    Returns the thread.
     '''
     env = dict(os.environ, LC_ALL='C')
+    _idle_sampler_generation[0] += 1
+    mine = _idle_sampler_generation[0]
 
     def stats():
         warned = False
 
         while True:
-            if controller_stop.is_set():
+            if controller_stop.is_set() or _idle_sampler_generation[0] != mine:
                 return
             try:
                 text = check_output(['mpstat', '1', '1'], env=env).decode(

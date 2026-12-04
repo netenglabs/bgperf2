@@ -57,7 +57,7 @@ class OwnedDocker:
         return result
 
     def start(self, container, *args, **kwargs):
-        result = self.client.start(container=container, *args, **kwargs)
+        result = self.client.start(*args, container=container, **kwargs)
         identifier = next((key for key, name in self.created.items() if key == container or name == container), None)
         if identifier is not None:
             self.started[identifier] = self.created[identifier]

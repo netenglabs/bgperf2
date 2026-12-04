@@ -29,7 +29,7 @@ decisions in force are in [engine decisions](decisions.md).
 | [Upstream BIRD correctness screening](plans/upstream-bird-correctness-screening.md) | paused | If resumed, resolve the issue 436 evidence limit or select another documented BIRD fix with a supported trigger and witness. | Operator decision to resume |
 | [Future testing workloads](plans/future-testing-workloads.md) | paused | When selected, write a scoped design for one family (IPv6, or a later policy phase). | Operator selection of a workload family |
 | [Policy testing engine design](plans/policy-testing-engine-design.md) | phase 1 delivered; later phases not selected | When a later phase is selected, write its scoped design. | Operator selection of a later phase |
-| [Static checks](plans/static-checks.md) | proposed | Measure ruff and basedpyright over the tree, and choose whole-tree or changed-files gating from the counts. | none |
+| [Static checks](plans/static-checks.md) | active | Gate ruff's pyflakes and syntax rules over the whole tree, after fixing the existing findings. | none |
 | [Engine architecture design](plans/architecture-design.md) | reference | Consult when the next engine seam (typed records, staging or runtime interfaces) is selected. | none |
 
 A plan describes proposed or in-progress work. It never documents a supported

@@ -97,6 +97,24 @@ because another module reads it through this one (`runtime.X` in
 marks it as a deliberate re-export. Run `venv/bin/ruff check` for the same
 result outside pytest.
 
+`tests/test_types.py` type-checks the tracked files with the locked
+`basedpyright` (`standard` mode, `pyrightconfig.json`) against the committed
+`.basedpyright/baseline.json`, which grandfathers the diagnostics that existed
+when the check was introduced. A diagnostic outside the baseline fails. So does
+a baseline entry that no longer occurs: remove fixed entries in the same
+change. basedpyright rewrites whatever baseline it is given whenever an entry
+goes stale, so the test gives it a temporary copy. The test passes the
+tracked file list and the suite's interpreter (`--pythonpath`) explicitly, so
+it does not depend on a `venv/` in the checkout it runs from;
+`pyrightconfig.json` deliberately names no venv, since basedpyright refuses
+to run when a named one is missing. A bare `basedpyright` run reads the
+config's include list, which also picks up untracked files, and resolves
+imports from whatever Python it finds unless given
+`--pythonpath venv/bin/python`. It can only remove fixed entries from the
+committed file; only `--writebaseline` adds entries. To change the baseline
+deliberately, run `venv/bin/python tests/test_types.py --write-baseline`,
+which uses the test's own file set and interpreter, and review the diff.
+
 Bootstrap enables this checkout's tracked `.githooks/`. `--check` only verifies
 an existing environment. Pre-commit runs this repository's locked Docker-free
 suite and `git diff --check` for staged and unstaged edits. Stage the complete

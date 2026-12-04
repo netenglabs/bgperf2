@@ -3,9 +3,9 @@
 Status: active
 Strand: Engineering
 Updated: 2026-12-03
-Next: S3, a basedpyright baseline that only shrinks, checked read-only by the suite.
+Next: S3b, triage the 207 crash-shaped type diagnostics outside tests/, fixing the reachable ones.
 Blocked on: none
-Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and a bare basedpyright run cannot silently rewrite the committed baseline.
+Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and an agent cannot grandfather new diagnostics with `--writebaseline` without saying so.
 
 Before this plan, the gate ran `git diff --check`, the lock guard, the
 environment check, the full pytest suite and the sink's Go checks, and nothing
@@ -13,7 +13,7 @@ read Python statically. An unused import, an undefined name in a rarely taken
 branch, or an `Optional` dereferenced without a check reached a run before
 anyone saw it. This plan adds the two cheapest static readers as tests in the
 suite, scoped so that the existing 7,000-line modules do not need restyling to
-get there. Since S2, ruff runs in the suite; basedpyright is next.
+get there. Since S2 and S3, both run in the suite.
 
 ## Steps
 
@@ -21,9 +21,9 @@ get there. Since S2, ruff runs in the suite; basedpyright is next.
 | --- | --- | --- | --- |
 | S1 | Probe: count ruff and basedpyright findings over the tracked Python from a separate tool environment, as pip-tools is run, without changing the lock; choose the S2 scope. | counts and choice recorded under "S1 results" | [x] |
 | S2 | Ruff, whole tree: pinned in the lock, `ruff.toml` selects F, E9 and RUF100 (stale `noqa`), and `tests/test_lint.py` runs it as part of the suite. The suite already runs in the hooks, bootstrap and the hosted workflow, so neither `quality_gate.py` nor the workflow needed a separate step. See "S2 outcome". | the tree test goes red on a planted unused import; a scope test fails if any tracked `.py` is not linted; the full suite is green | [x] |
-| S3 | A basedpyright baseline. Add a pinned `basedpyright` (it brings a bundled Node wheel into the lock). Commit a config that includes only tracked source, puts `tests/` on `extraPaths` and sets `standard` mode. Commit `.basedpyright/baseline.json`. As with ruff, a test in the suite runs basedpyright, here with `--baselinefile` pointing at a temporary copy, so it never writes the committed file. Any diagnostic not in the baseline fails, including a new crash-shaped one. A second check fails when the committed baseline holds entries the current run no longer produces, so the baseline only shrinks. | tests: a new diagnostic fails; a stale entry fails; running the suite leaves the committed baseline byte-identical | [ ] |
+| S3 | A basedpyright baseline: pinned in the lock with its bundled Node wheel; `pyrightconfig.json` (`standard`, `tests/` on `extraPaths`); `.basedpyright/baseline.json` with the 1,243 existing diagnostics; and `tests/test_types.py`, which checks the tracked files against a temporary copy of the baseline. It fails on a diagnostic outside the baseline, on a baseline entry that no longer occurs, on a file count different from git's, and if the committed file changes. See "S3 outcome". | tests: a new diagnostic fails (checked by planting one in `stop.py`); a fixed one shrinks the copy and fails; the suite leaves the committed baseline byte-identical; the full suite is green | [x] |
 | S3b | Triage the 207 crash-shaped diagnostics outside `tests/` (types in S1 results). For each, read the code: fix the reachable ones, each with a test that fails without the fix; leave the rest in the baseline. Record the count of real defects found here. | count recorded; each fix has its test; the suite is green | [ ] |
-| S4 | Guard the baseline against bare runs. basedpyright rewrites the baseline it was given. Add a `.claude/settings.json` PreToolUse hook that blocks a bare `basedpyright` and points at the suite test's read-only invocation. A deliberate rewrite sets `ALLOW_BASELINE_WRITE=1`. Document both in CLAUDE.md next to the code-review rule. | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [ ] |
+| S4 | Guard `--writebaseline`, the one command that can add entries. Add a `.claude/settings.json` PreToolUse hook that blocks a `basedpyright` command carrying `--writebaseline`, and `tests/test_types.py --write-baseline`, unless prefixed `ALLOW_BASELINE_WRITE=1`, and says to review the baseline diff. Document it in CLAUDE.md next to the code-review rule. A bare run needs no guard (S3 outcome). | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [ ] |
 | S5 | **Operator:** review S3b's defect count and the first week of gate runs, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
 
 ## S1 results (2026-12-03, ruff 0.17.6, basedpyright 1.40.2, 238 tracked `.py` files)
@@ -85,6 +85,25 @@ get there. Since S2, ruff runs in the suite; basedpyright is next.
   and star re-export:** the rest of the unused imports, five dead
   assignments, a redundant local import, and one unused `.format` argument
   (`monitor.py`, same output).
+
+## S3 outcome (2026-12-03)
+
+- **Cost:** about 12 s per suite run for 240 files.
+- **Baseline behaviour, measured on a two-file project with 1.40.2:**
+  - A run with a baseline present removes the entries of diagnostics that no
+    longer occur, rewrites the file, and still exits 0.
+  - A run or a `--writebaseline` limited to some files keeps the entries of
+    the others.
+  - So a bare run can only shrink the baseline. That is the change the suite
+    demands anyway, and why S4 guards only `--writebaseline`.
+  - Entries match on file, rule and column span, not line number, so edits
+    elsewhere in a file do not disturb them.
+- **The test passes the tracked file list and the suite's interpreter
+  explicitly** (`--pythonpath`), as the lint passes its file list. An
+  untracked scratch file cannot fail a commit, a checkout without its own
+  `venv/` resolves imports the same way, and the file count has a denominator
+  from git. `venv/bin/python tests/test_types.py --write-baseline` rewrites the
+  baseline with that same scope.
 
 ## Notes
 

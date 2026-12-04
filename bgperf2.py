@@ -17,6 +17,9 @@
 
 import argparse
 import run_lifecycle
+# `X as X` marks a name this module does not use itself but re-exports:
+# run_lifecycle reads it as `runtime.X` from this module, or a test patches or
+# calls it here. Removing one breaks real runs while the unit tests pass.
 from batch_cells import (DEFAULT_PATH_DIVERSITY, DEFAULT_RECEIVERS,
                          UNMARKED_MONITOR, PREFIX_SCOPES, MRT_TESTER_TYPES,
                          SYNTHETIC_TESTER_TYPES, TESTER_TYPES,
@@ -36,9 +39,6 @@ import sys
 import threading
 import yaml
 import time
-# `X as X` marks a name this module does not use itself but re-exports:
-# run_lifecycle reads it as `runtime.X` from this module, or a test patches or
-# calls it here. Removing one breaks real runs while the unit tests pass.
 import shutil as shutil
 import netaddr
 import datetime

@@ -23,9 +23,9 @@ def ruff(*args, cwd=REPO_ROOT):
 def tracked():
     '''Tracked .py files present in the working tree (a deletion not yet
     staged is still listed by git, but there is nothing left to lint).'''
-    names = subprocess.run(['git', '-C', str(REPO_ROOT), 'ls-files', '*.py'],
-                           capture_output=True, text=True, check=True).stdout.split()
-    return [name for name in names if (REPO_ROOT / name).is_file()]
+    names = subprocess.run(['git', '-C', str(REPO_ROOT), 'ls-files', '-z', '*.py'],
+                           capture_output=True, text=True, check=True).stdout.split('\0')
+    return [name for name in names if name and (REPO_ROOT / name).is_file()]
 
 
 def test_the_tree_is_lint_clean():

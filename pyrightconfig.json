@@ -1,0 +1,8 @@
+{
+  "include": ["*.py", "scripts", "tests"],
+  "exclude": ["**/__pycache__"],
+  "pythonVersion": "3.14",
+  "pythonPlatform": "Linux",
+  "extraPaths": ["tests"],
+  "typeCheckingMode": "standard"
+}

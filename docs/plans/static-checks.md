@@ -3,7 +3,7 @@
 Status: active
 Strand: Engineering
 Updated: 2026-12-03
-Next: S4, a hook that blocks an unannounced --writebaseline.
+Next: S5, operator review of the defect count, the follow-ups and a week of gate runs.
 Blocked on: none
 Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and an agent cannot grandfather new diagnostics with `--writebaseline` without saying so.
 
@@ -23,7 +23,7 @@ get there. Since S2 and S3, both run in the suite.
 | S2 | Ruff, whole tree: pinned in the lock, `ruff.toml` selects F, E9 and RUF100 (stale `noqa`), and `tests/test_lint.py` runs it as part of the suite. The suite already runs in the hooks, bootstrap and the hosted workflow, so neither `quality_gate.py` nor the workflow needed a separate step. See "S2 outcome". | the tree test goes red on a planted unused import; a scope test fails if any tracked `.py` is not linted; the full suite is green | [x] |
 | S3 | A basedpyright baseline: pinned in the lock with its bundled Node wheel; `pyrightconfig.json` (`standard`, `tests/` on `extraPaths`); `.basedpyright/baseline.json` with the 1,243 existing diagnostics; and `tests/test_types.py`, which checks the tracked files against a temporary copy of the baseline. It fails on a diagnostic outside the baseline, on a baseline entry that no longer occurs, on a file count different from git's, and if the committed file changes. See "S3 outcome". | tests: a new diagnostic fails (checked by planting one in `stop.py`); a fixed one shrinks the copy and fails; the suite leaves the committed baseline byte-identical; the full suite is green | [x] |
 | S3b | Triage the 207 crash-shaped diagnostics outside `tests/` (types in S1 results). For each, read the code: fix the reachable ones, each with a test that fails without the fix; leave the rest in the baseline. Record the count of real defects found here. See "S3b outcome": 4 real defects, all fixed. | count recorded; each fix has its test; the suite is green | [x] |
-| S4 | Guard `--writebaseline`, the one command that can add entries. Add a `.claude/settings.json` PreToolUse hook that blocks a `basedpyright` command carrying `--writebaseline`, and `tests/test_types.py --write-baseline`, unless prefixed `ALLOW_BASELINE_WRITE=1`, and says to review the baseline diff. Document it in CLAUDE.md next to the code-review rule. A bare run needs no guard (S3 outcome). | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [ ] |
+| S4 | Guard `--writebaseline`, the one command that can add entries. Add a `.claude/settings.json` PreToolUse hook that blocks a `basedpyright` command carrying `--writebaseline`, and `tests/test_types.py --write-baseline`, unless prefixed `ALLOW_BASELINE_WRITE=1`, and says to review the baseline diff. Document it in CLAUDE.md next to the code-review rule. A bare run needs no guard (S3 outcome). | the hook has its own test (blocked, allowed with the variable, unrelated commands untouched, malformed input fails open) | [x] |
 | S5 | **Operator:** review S3b's defect count, its three follow-ups and the first week of gate runs, then close the plan into `docs/python-environment.md`, or select a follow-up (more ruff rule families, a formatter on new files only, a coverage floor). | decision recorded; plan deleted per "Maintaining plans" | [ ] |
 
 ## S1 results (2026-12-03, ruff 0.17.6, basedpyright 1.40.2, 238 tracked `.py` files)
@@ -102,7 +102,8 @@ get there. Since S2 and S3, both run in the suite.
   explicitly** (`--pythonpath`), as the lint passes its file list. An
   untracked scratch file cannot fail a commit, a checkout without its own
   `venv/` resolves imports the same way, and the file count has a denominator
-  from git. `venv/bin/python tests/test_types.py --write-baseline` rewrites the
+  from git. `ALLOW_BASELINE_WRITE=1 venv/bin/python tests/test_types.py
+  --write-baseline` rewrites the
   baseline with that same scope.
 
 ## S3b outcome (2026-12-03)
@@ -128,14 +129,22 @@ The four defects:
   by nothing. Never hit on this host (en_US). mpstat now runs under
   `LC_ALL=C`, and an unreadable sample is skipped with one warning. Tests:
   `tests/test_controller_idle.py`.
-- **`--local-address-prefix` of /30 or smaller, or IPv6, a late crash.**
-  `gen_conf()` puts the target below the broadcast address, which a /31, /32
-  or IPv6 prefix lacks. So `bench` raised a TypeError after it had already
-  removed the previous run's containers. At /30, or with host bits set
-  (`10.10.0.4/29`), it rendered with the target on the monitor's address.
-  `check_local_address_prefix()` now refuses these at every entry point that
-  generates a scenario: `bench` and `config` without `-f`, and batch before the
-  first cell, skipping targets that name a scenario `file`.
+- **`--local-address-prefix` /31 or /32, a late crash.** `gen_conf()` puts
+  the default target below the broadcast address, which a /31 or /32 lacks.
+  So `bench` raised a TypeError after it had already removed the previous
+  run's containers. At /30, or with host bits set (`10.10.0.4/29`), the default
+  target rendered on the monitor's address. `check_local_address_prefix()`
+  computes the same defaults and refuses only those two outcomes, so explicit
+  `--target-local-address`/`--monitor-local-address`, and prefixes such as
+  `10.10.5.0/16` whose defaults differ, run as before. (S4's review caught a
+  first version that refused every prefix over /29 and any host bits.) It runs
+  at every entry point that generates a scenario: `bench` and `config` without
+  `-f`, and batch before the first cell, skipping targets that name a scenario
+  `file`. The triage report also claimed IPv6 prefixes lacked a broadcast
+  address. netaddr 1.3.0 gives them one, so they never crashed there. They
+  are refused anyway, before containers go: the flag is documented IPv4 and
+  its addresses double as 32-bit BGP router IDs. Unreadable explicit
+  addresses are refused by name rather than as a netaddr traceback.
   Tests: `tests/test_local_address_prefix.py`. The diagnostic at the
   `broadcast - 1` line stays in the baseline: the guard runs earlier, at the
   entry point, where the checker cannot see it.
@@ -160,6 +169,21 @@ Two caveats for S5:
   crash after containers are removed) were out of the unit suite's reach: it
   does not run the mpstat sampler (`tests/test_controller_threads.py` says so)
   and no test used a subnet smaller than /28.
+
+S4 notes:
+
+- The hook lives in `scripts/baseline_write_guard.py`, not `.claude/hooks/`.
+  basedpyright auto-excludes `**/.*` even for files named on its command line,
+  so a hook there was not type-checked. The S3 file-count test caught it.
+- The hook's rule is textual. A command carrying `--writebaseline` or
+  `--write-baseline` is denied unless it also carries
+  `ALLOW_BASELINE_WRITE=1`. Two review rounds broke a version that parsed out
+  the program being run: line continuations, `env -u`, `timeout`,
+  `bash -c`, `$(...)` and quoted separators each slipped past it or tripped it.
+  The cost of the textual rule is denying a command that only mentions a flag;
+  the denial says how to proceed.
+- `tests/test_types.py --write-baseline` refuses without the variable too, so
+  the hook is not the only enforcement.
 
 Follow-ups found while reviewing the fixes. Each predates this plan and is for
 S5 to schedule or drop:

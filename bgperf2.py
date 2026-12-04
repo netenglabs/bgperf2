@@ -1084,18 +1084,28 @@ def resolve_prefix_length(length, tester_type=None, distinct_prefixes=None,
                                   prefix_list_num, filter_test, addresses)
 
 
-def check_local_address_prefix(prefix):
-    '''Refuse a peering subnet whose target and monitor addresses `gen_conf()`
-    cannot place, before any container is touched.
+def check_local_address_prefix(prefix, addresses=(None, None)):
+    '''Refuse a peering subnet whose default target or monitor address
+    `gen_conf()` cannot place, before any container is touched.
 
-    The monitor takes the prefix's `.2` and testers count up from `.3`, both
-    from the address as written, and the target defaults to the address below
-    broadcast. A /31, a /32 or an IPv6 prefix has no broadcast address, so that
-    default raised a TypeError deep in `gen_conf()`, after `bench()` had
-    already removed the previous run's containers. A /30, or a prefix written
-    with host bits set (`10.10.0.4/29`), puts the target on the monitor's
-    address. /29 is the shortest subnet that holds both.
+    `addresses` is `run_peering_addresses()`: the target and monitor
+    addresses the run gave explicitly. For the ones it did not give, this
+    computes what `gen_conf()` will: the target below the broadcast address,
+    the monitor at the address as written plus two.
 
+    - A defaulted target on a /31 or /32 has no broadcast address, so
+      `gen_conf()` raised a TypeError after `bench()` had already removed the
+      previous run's containers.
+    - The target and the monitor, each given or defaulted, can land on one
+      address: a /30 (`10.10.0.0/30`), a prefix written with host bits set
+      (`10.10.0.4/29`), or an explicit address equal to the other's default.
+    - The flag is documented IPv4, and the addresses double as BGP router
+      IDs, which are 32-bit, so an IPv6 prefix renders a scenario no daemon
+      can run. It was never supported; now it is refused before the
+      containers go rather than after.
+
+    Only those are refused, plus addresses that do not parse. A prefix such as
+    `10.10.5.0/16`, whose defaults do not collide, runs as it always has.
     Not checked: whether the subnet also holds every tester and receiver of
     the run (see docs/plans/static-checks.md, S3b outcome). `None` is left to
     the caller.
@@ -1105,19 +1115,39 @@ def check_local_address_prefix(prefix):
     try:
         network = netaddr.IPNetwork(prefix)
     except (netaddr.AddrFormatError, ValueError, TypeError):
-        raise ValueError('--local-address-prefix must be an IPv4 prefix, '
-                         'got {0!r}'.format(prefix)) from None
-    if network.version != 4 or network.prefixlen > 29:
+        raise ValueError('--local-address-prefix must be an IPv4 prefix such '
+                         'as 10.10.0.0/16, got {0!r}'.format(prefix)) from None
+    if network.version != 4:
+        raise ValueError('--local-address-prefix must be an IPv4 prefix: its '
+                         'addresses are also the BGP router IDs, got '
+                         '{0}'.format(prefix))
+
+    def given(flag, value):
+        try:
+            return netaddr.IPAddress(value)
+        except (netaddr.AddrFormatError, ValueError, TypeError):
+            raise ValueError('{0} must be an IPv4 address, got '
+                             '{1!r}'.format(flag, value)) from None
+
+    target_given, monitor_given = addresses
+    if target_given:
+        target = given('--target-local-address', target_given)
+    elif network.broadcast is None:
         raise ValueError(
-            '--local-address-prefix {0} is too small for the peering subnet: '
-            'the target and the monitor need distinct addresses in it, so it '
-            'must be an IPv4 prefix of /29 or shorter (the default is '
-            '10.10.0.0/16)'.format(prefix))
-    if network.ip != network.network:
+            '--local-address-prefix {0} has no broadcast address, and the '
+            'target defaults to the address below it: give '
+            '--target-local-address, or a prefix of /29 or shorter (the '
+            'default is 10.10.0.0/16)'.format(prefix))
+    else:
+        target = network.broadcast - 1
+    monitor = (given('--monitor-local-address', monitor_given) if monitor_given
+               else network.ip + 2)
+    if target == monitor:
         raise ValueError(
-            '--local-address-prefix {0} has host bits set: addresses are '
-            'counted from the address as written, so give the network '
-            'address, {1}'.format(prefix, network.cidr))
+            '--local-address-prefix {0} puts the target and the monitor on one '
+            'address, {1}: use a larger subnet, its network address ({2}), or '
+            'give --target-local-address or --monitor-local-address'.format(
+                prefix, target, network.cidr))
 
 
 def run_peering_addresses(args):
@@ -2079,31 +2109,37 @@ def controller_idle_percent(queue):
     `LC_ALL=C`: in a comma-decimal locale the row read `3,70 ... 93,10`, the
     match failed and the thread died on its first sample, leaving the run's
     `min_idle` at its starting 100 -- a fully idle controller, reported as a
-    measurement. An unreadable sample is skipped, said once, and the loop goes
-    on. If no sample is ever readable, `min_idle` is still published as 100
+    measurement. An unreadable sample, or an mpstat that fails or is missing,
+    is skipped, said once, and the loop goes on. If no sample is ever readable, `min_idle` is still published as 100
     (see docs/plans/static-checks.md, S3b outcome). Returns the thread.
     '''
     env = dict(os.environ, LC_ALL='C')
 
     def stats():
-        output = {}
-        output['who'] = 'controller'
         warned = False
 
         while True:
             if controller_stop.is_set():
                 return
-            text = check_output(['mpstat', '1', '1'], env=env).decode('utf-8')
-            idle = mpstat_idle(text)
+            try:
+                text = check_output(['mpstat', '1', '1'], env=env).decode(
+                    'utf-8', errors='replace')
+            except (subprocess.CalledProcessError, OSError) as e:
+                # Missing, killed or failing: skipped like an unreadable
+                # sample, with a pause so a missing binary does not spin.
+                problem, idle = 'mpstat failed: {0!r}'.format(e), None
+                controller_stop.wait(1)
+            else:
+                problem = 'unreadable mpstat output: {0!r}'.format(text[:200])
+                idle = mpstat_idle(text)
             if idle is None:
                 if not warned:
-                    print('controller idle: unreadable mpstat output, '
-                          'sample skipped: {0!r}'.format(text[:200]))
+                    print('controller idle: sample skipped, ' + problem)
                     warned = True
                 continue
-            output['idle'] = idle
-            output['time'] = datetime.datetime.now()
-            queue.put(output)
+            # A new dict per sample: the consumer may hold an earlier one.
+            queue.put({'who': 'controller', 'idle': idle,
+                       'time': datetime.datetime.now()})
             # dont' sleep because mpstat is already taking 1 second to run
 
     t = Thread(target=stats)
@@ -4674,7 +4710,10 @@ def check_batch_prefix_length(test, scenarios, scope, diversity):
         if t.get('file'):
             continue
         try:
-            check_local_address_prefix(batch_local_address_prefix(t))
+            check_local_address_prefix(
+                batch_local_address_prefix(t),
+                (batch_target_field(t, 'target_local_address'),
+                 batch_target_field(t, 'monitor_local_address')))
         except ValueError as e:
             sys.exit("test '{0}': {1}".format(test['name'], e))
     length = test.get('prefix_length')
@@ -7033,7 +7072,8 @@ def config(args):
     except ValueError as e:
         sys.exit(str(e))
     try:
-        check_local_address_prefix(getattr(args, 'local_address_prefix', None))
+        check_local_address_prefix(getattr(args, 'local_address_prefix', None),
+                                   run_peering_addresses(args))
     except ValueError as e:
         sys.exit(str(e))
     # After the scope and the diversity, as in `bench()`: the capacity it

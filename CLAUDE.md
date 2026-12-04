@@ -52,6 +52,17 @@ suite deliberately cannot touch Docker. A real `bench` remains a separate
 end-to-end check, and nobody runs one per commit. Code review remains required
 alongside those automated checks. See `docs/python-environment.md` for CI scope.
 
+type-baseline:
+  rewrite: announced
+
+**Fix a new type diagnostic rather than baselining it.** `tests/test_types.py` fails on any
+basedpyright diagnostic outside `.basedpyright/baseline.json` and on any entry that no longer
+occurs. Rewriting the baseline is the only way to add entries, so it is a decision, not a fix:
+run `ALLOW_BASELINE_WRITE=1 venv/bin/python tests/test_types.py --write-baseline`, review the
+baseline diff, and say why in the commit. A `PreToolUse` hook
+(`scripts/baseline_write_guard.py`) denies any command carrying `--writebaseline` or
+`--write-baseline` without `ALLOW_BASELINE_WRITE=1` in it, and the script refuses on its own too.
+
 git:
   never-cd: required
 

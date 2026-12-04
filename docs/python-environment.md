@@ -112,8 +112,14 @@ config's include list, which also picks up untracked files, and resolves
 imports from whatever Python it finds unless given
 `--pythonpath venv/bin/python`. It can only remove fixed entries from the
 committed file; only `--writebaseline` adds entries. To change the baseline
-deliberately, run `venv/bin/python tests/test_types.py --write-baseline`,
-which uses the test's own file set and interpreter, and review the diff.
+deliberately, run
+`ALLOW_BASELINE_WRITE=1 venv/bin/python tests/test_types.py --write-baseline`,
+which uses the test's own file set and interpreter, and review the diff. The
+script refuses without the variable. In Claude Code, a PreToolUse hook
+(`scripts/baseline_write_guard.py`) also denies any command that carries
+`--writebaseline` or `--write-baseline` without `ALLOW_BASELINE_WRITE=1` in
+it, so grandfathering a diagnostic is always stated rather than incidental. A
+commit message that cites the flag needs the variable in it too.
 
 Bootstrap enables this checkout's tracked `.githooks/`. `--check` only verifies
 an existing environment. Pre-commit runs this repository's locked Docker-free

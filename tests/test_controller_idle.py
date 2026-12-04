@@ -7,8 +7,11 @@ its first sample. The run then published `min_idle` at its starting value of
 100: a fully idle controller, measured by nothing.
 '''
 import queue
+import subprocess
 import threading
 import time
+
+import pytest
 
 import bgperf2
 
@@ -41,7 +44,10 @@ def run_sampler(monkeypatch, outputs, samples):
         if len(calls) >= len(outputs):
             exhausted.set()
             time.sleep(0.01)
-        return outputs[min(len(calls), len(outputs)) - 1].encode()
+        output = outputs[min(len(calls), len(outputs)) - 1]
+        if isinstance(output, BaseException):
+            raise output
+        return output.encode()
 
     monkeypatch.setattr(bgperf2, 'check_output', fake_check_output)
     bgperf2.controller_stop.clear()
@@ -75,4 +81,46 @@ def test_an_unreadable_sample_does_not_end_the_sampler(monkeypatch):
     a measured idle rather than the starting 100.'''
     _, alive, got = run_sampler(monkeypatch, [COMMA_LOCALE, C_LOCALE], samples=1)
     assert alive, 'the sampler thread died on an unreadable sample'
+    assert got and got[0] == 94.90
+
+
+def test_non_utf8_output_does_not_end_the_sampler(monkeypatch):
+    garbled = C_LOCALE.replace('host', 'h\udcffst').encode('utf-8', 'surrogateescape')
+    calls = []
+
+    def fake_check_output(argv, env=None):
+        calls.append(env)
+        return garbled
+
+    monkeypatch.setattr(bgperf2, 'check_output', fake_check_output)
+    bgperf2.controller_stop.clear()
+    q = queue.Queue()
+    thread = bgperf2.controller_idle_percent(q)
+    try:
+        assert q.get(timeout=5)['idle'] == 94.90
+        assert thread.is_alive()
+    finally:
+        bgperf2.controller_stop.set()
+        thread.join(timeout=5)
+
+
+def test_each_sample_is_its_own_dict(monkeypatch):
+    q = queue.Queue()
+    monkeypatch.setattr(bgperf2, 'check_output', lambda argv, env=None: C_LOCALE.encode())
+    bgperf2.controller_stop.clear()
+    thread = bgperf2.controller_idle_percent(q)
+    try:
+        first, second = q.get(timeout=5), q.get(timeout=5)
+    finally:
+        bgperf2.controller_stop.set()
+        thread.join(timeout=5)
+    assert first is not second
+
+
+@pytest.mark.parametrize('failure', [
+    subprocess.CalledProcessError(1, ['mpstat', '1', '1']),
+    FileNotFoundError(2, 'No such file or directory', 'mpstat')])
+def test_a_failing_mpstat_does_not_end_the_sampler(monkeypatch, failure):
+    _, alive, got = run_sampler(monkeypatch, [failure, C_LOCALE], samples=1)
+    assert alive, 'the sampler thread died when mpstat failed'
     assert got and got[0] == 94.90

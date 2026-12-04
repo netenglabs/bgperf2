@@ -1,8 +1,8 @@
 '''The peering subnet is refused when gen_conf() could not lay it out.
 
 Found by the basedpyright triage (static-checks S3b): `gen_conf()` puts the
-target, by default, at `local_address_prefix.broadcast - 1`. A /31, a /32 and
-an IPv6 prefix have no broadcast address, so `--local-address-prefix
+target, by default, at `local_address_prefix.broadcast - 1`. A /31 and a /32
+have no broadcast address, so `--local-address-prefix
 10.10.0.0/31` raised `TypeError: unsupported operand type(s) for -: 'NoneType'
 and 'int'` inside `gen_conf()`, after `bench()` had already removed the
 previous run's containers, or at whichever batch cell first reached it.
@@ -15,7 +15,10 @@ from mako.template import Template
 
 import bgperf2
 
-TOO_SMALL = ['10.10.0.0/30', '10.10.0.0/31', '10.10.0.0/32', '10.10.0.1', 'fd00::/64']
+NO_BROADCAST = ['10.10.0.0/31', '10.10.0.0/32', '10.10.0.1']
+# The default target, below broadcast, lands on the default monitor, at the
+# address as written plus two.
+COLLIDING = ['10.10.0.0/30', '10.10.0.4/29']
 
 
 def scenario_args(**overrides):
@@ -34,35 +37,76 @@ def scenario_args(**overrides):
     return args
 
 
-@pytest.mark.parametrize('prefix', TOO_SMALL)
-def test_a_subnet_without_a_broadcast_address_is_refused(prefix):
-    with pytest.raises(ValueError, match='/29 or shorter'):
+@pytest.mark.parametrize('prefix', NO_BROADCAST)
+def test_a_defaulted_target_without_a_broadcast_address_is_refused(prefix):
+    with pytest.raises(ValueError, match='no broadcast address'):
         bgperf2.check_local_address_prefix(prefix)
+
+
+@pytest.mark.parametrize('prefix', COLLIDING)
+def test_a_defaulted_target_on_the_monitor_is_refused(prefix):
+    with pytest.raises(ValueError, match='on one address'):
+        bgperf2.check_local_address_prefix(prefix)
+
+
+@pytest.mark.parametrize('prefix', COLLIDING)
+def test_the_collision_is_what_gen_conf_renders(prefix):
+    '''The refusal names the layout gen_conf() actually produces.'''
+    conf = yaml.safe_load(Template(bgperf2.gen_conf(
+        scenario_args(local_address_prefix=prefix))).render())
+    assert conf['target']['local-address'] == conf['monitor']['local-address']
 
 
 def test_an_unreadable_prefix_is_refused_by_name():
-    with pytest.raises(ValueError, match="IPv4 prefix, got 'ten.ten'"):
+    with pytest.raises(ValueError, match="IPv4 prefix such as 10.10.0.0/16, got 'ten.ten'"):
         bgperf2.check_local_address_prefix('ten.ten')
 
 
-@pytest.mark.parametrize('prefix', ['10.10.0.4/29', '10.10.0.250/24'])
-def test_a_prefix_with_host_bits_set_is_refused(prefix):
-    '''Addresses count from the address as written, so 10.10.0.4/29 would
-    put the monitor at .6, the target's address.'''
-    with pytest.raises(ValueError, match='host bits set'):
-        bgperf2.check_local_address_prefix(prefix)
-
-
-@pytest.mark.parametrize('prefix', ['10.10.0.0/16', '10.10.0.0/29', None])
+@pytest.mark.parametrize('prefix', ['10.10.0.0/16', '10.10.0.0/29', None,
+                                    # Host bits set, but the defaults differ:
+                                    # this ran before the guard and still must.
+                                    '10.10.5.0/16'])
 def test_a_usable_subnet_passes(prefix):
     bgperf2.check_local_address_prefix(prefix)
 
 
-def test_a_30_renders_with_the_target_on_the_monitor():
-    '''Why the bound is /29 and not where gen_conf() stops raising.'''
-    conf = yaml.safe_load(Template(bgperf2.gen_conf(
-        scenario_args(local_address_prefix='10.10.0.0/30'))).render())
-    assert conf['target']['local-address'] == conf['monitor']['local-address']
+@pytest.mark.parametrize('prefix', NO_BROADCAST[:2] + COLLIDING)
+def test_an_explicit_target_address_needs_no_default(prefix):
+    bgperf2.check_local_address_prefix(prefix, ('10.10.0.9', '10.10.0.2'))
+
+
+def test_an_explicit_monitor_is_compared_with_the_default_target():
+    with pytest.raises(ValueError, match='on one address'):
+        bgperf2.check_local_address_prefix('10.10.0.0/29', (None, '10.10.0.6'))
+    bgperf2.check_local_address_prefix('10.10.0.0/30', (None, '10.10.0.1'))
+
+
+def test_an_explicit_target_is_compared_with_the_default_monitor():
+    with pytest.raises(ValueError, match='on one address'):
+        bgperf2.check_local_address_prefix('10.10.0.0/16', ('10.10.0.2', None))
+
+
+def test_an_ipv6_prefix_is_refused():
+    """The addresses are also the BGP router IDs, which are 32-bit."""
+    with pytest.raises(ValueError, match='IPv4 prefix'):
+        bgperf2.check_local_address_prefix('fd00::/64')
+
+
+@pytest.mark.parametrize('addresses, flag', [
+    (('10.10.0.x', None), '--target-local-address'),
+    ((None, '10.10.0.x'), '--monitor-local-address')])
+def test_an_unreadable_address_is_refused_by_name(addresses, flag):
+    """A ValueError, which every entry point turns into a message; netaddr's
+    own AddrFormatError is not one and would surface as a traceback."""
+    with pytest.raises(ValueError, match=flag):
+        bgperf2.check_local_address_prefix('10.10.0.0/16', addresses)
+
+
+def test_the_no_broadcast_hint_is_itself_accepted():
+    """The refusal says /29 or shorter; a /29 must then pass."""
+    with pytest.raises(ValueError, match='/29 or shorter'):
+        bgperf2.check_local_address_prefix('10.10.0.0/31')
+    bgperf2.check_local_address_prefix('10.10.0.0/29')
 
 
 def test_the_shortest_accepted_subnet_separates_target_and_monitor():
@@ -97,12 +141,12 @@ def bench_args(**overrides):
 def test_bench_refuses_it_before_touching_any_container(monkeypatch):
     monkeypatch.setattr(bgperf2, 'dckr', Untouchable())
     monkeypatch.setattr(bgperf2, 'remove_old_containers', Untouchable())
-    with pytest.raises(SystemExit, match='/29 or shorter'):
+    with pytest.raises(SystemExit, match='no broadcast address'):
         bgperf2.bench(bench_args())
 
 
 def test_config_refuses_it():
-    with pytest.raises(SystemExit, match='/29 or shorter'):
+    with pytest.raises(SystemExit, match='no broadcast address'):
         bgperf2.config(bench_args(output='/dev/null'))
 
 
@@ -113,8 +157,16 @@ def test_a_batch_refuses_it_before_the_first_cell():
             'targets': [{'name': 'bird'},
                         {'name': 'bird', 'label': 'small',
                          'local_address_prefix': '10.10.0.0/31'}]}
-    with pytest.raises(SystemExit, match="test 'subnet': .*/29 or shorter"):
+    with pytest.raises(SystemExit, match="test 'subnet': .*no broadcast address"):
         bgperf2.check_batch_test(test)
+
+
+def test_a_batch_target_with_its_own_target_address_runs():
+    test = {'name': 'subnet', 'neighbors': [1], 'prefixes': [100],
+            'filter_test': ['None'],
+            'targets': [{'name': 'bird', 'local_address_prefix': '192.168.0.0/30',
+                         'target_local_address': '192.168.0.1'}]}
+    bgperf2.check_batch_test(test)
 
 
 def test_a_batch_scenario_target_is_left_to_its_file():

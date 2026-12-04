@@ -12,6 +12,11 @@
             "command": "c=$(jq -r '.tool_input.command // \"\"'); segs=$(printf '%s' \"$c\" | sed -E 's/(\\|\\||&&|[;&|])/\\n/g'); has_cd=$(printf '%s\\n' \"$segs\" | grep -cE '^[[:space:]]*cd ' || true); bad_git=$(printf '%s\\n' \"$segs\" | grep -E '^[[:space:]]*git ' | grep -cvE '^[[:space:]]*git +(--no-pager +)?-C ' || true); if [ \"${has_cd:-0}\" -gt 0 ] && [ \"${bad_git:-0}\" -gt 0 ]; then jq -nc '{hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"Do not cd into a directory to run git. Use `git -C <dir> ...` instead: it works from any cwd, keeps the shell cwd unchanged, and matches the permission rules already allowed for this project.\"}}'; fi",
             "timeout": 10,
             "type": "command"
+          },
+          {
+            "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/scripts/baseline_write_guard.py\"; [ -f \"$f\" ] || exit 0; python3 -I \"$f\" || exit 0",
+            "timeout": 10,
+            "type": "command"
           }
         ],
         "matcher": "Bash"

@@ -161,7 +161,8 @@ def bench(runtime, args):
             runtime.sys.exit(str(e))
         try:
             runtime.check_local_address_prefix(
-                getattr(args, 'local_address_prefix', None))
+                getattr(args, 'local_address_prefix', None),
+                runtime.run_peering_addresses(args))
         except ValueError as e:
             runtime.sys.exit(str(e))
         # After the scope and the diversity, because the capacity it checks is

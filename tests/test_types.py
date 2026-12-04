@@ -14,11 +14,15 @@ the diagnostics that existed when the check was introduced:
 To remove fixed entries, or to grandfather a diagnostic deliberately, rewrite
 the baseline over exactly the files and interpreter this test uses, then
 review its diff:
-    venv/bin/python tests/test_types.py --write-baseline
+    ALLOW_BASELINE_WRITE=1 venv/bin/python tests/test_types.py --write-baseline
+The prefix announces the rewrite: this file refuses to rewrite without it,
+and in Claude Code scripts/baseline_write_guard.py denies, first, any
+command carrying the flag without the variable.
 A bare `basedpyright --writebaseline` reads pyrightconfig.json's include list,
 which also picks up untracked files, so it is not the same rewrite.
 '''
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -29,7 +33,7 @@ from conftest import REPO_ROOT
 
 CONFIG = REPO_ROOT / 'pyrightconfig.json'
 BASELINE = REPO_ROOT / '.basedpyright' / 'baseline.json'
-REWRITE = 'venv/bin/python tests/test_types.py --write-baseline'
+REWRITE = 'ALLOW_BASELINE_WRITE=1 venv/bin/python tests/test_types.py --write-baseline'
 
 
 def basedpyright(config, *args, cwd):
@@ -150,5 +154,9 @@ def write_baseline():
 
 if __name__ == '__main__':
     if sys.argv[1:] != ['--write-baseline']:
-        sys.exit('Usage: venv/bin/python tests/test_types.py --write-baseline')
+        sys.exit('This file runs under pytest. To rewrite the baseline: '
+                 f'{REWRITE}')
+    if os.environ.get('ALLOW_BASELINE_WRITE') != '1':
+        sys.exit('Refused: rewriting the baseline can grandfather new diagnostics. '
+                 f'If that is deliberate, run `{REWRITE}` and review the diff.')
     sys.exit(write_baseline())

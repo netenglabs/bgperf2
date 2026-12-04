@@ -31,7 +31,8 @@ FLAG = re.compile(r'--write-?baseline\b')
 # A whole word, so `ALLOW_BASELINE_WRITE=10` does not count. It is still
 # textual: `echo ALLOW_BASELINE_WRITE=1; basedpyright --writebaseline` passes.
 # That is accepted, since the variable then stands in the transcript anyway.
-ANNOUNCED = re.compile(r'''(^|[\s;&|('"])ALLOW_BASELINE_WRITE=1(?=[\s;&|)'"]|$)''')
+ANNOUNCED = re.compile(
+    r'''(^|[\s;&|('"])ALLOW_BASELINE_WRITE=(['"]?)1\2(?=[\s;&|)'"]|$)''')
 REASON = (
     'This command carries --writebaseline or --write-baseline, which rewrite '
     '.basedpyright/baseline.json and can grandfather new type diagnostics. Fix '

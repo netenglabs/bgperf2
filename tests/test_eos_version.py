@@ -26,6 +26,7 @@ class FakeDocker:
     ('4.33.0F-dbg (engineering build)', '4.33.0F-dbg'),
     ('4.30.0F-33452396.4300F (engineering build)', '4.30.0F-33452396.4300F'),
     ('4.32.1F', '4.32.1F'),
+    ('4.30.0F (engineering build) \n', '4.30.0F'),
     ('4.31.0-build', '4.31.0-build')])
 def test_the_version_keeps_its_own_characters(monkeypatch, reported, expected):
     monkeypatch.setattr(eos, 'dckr', FakeDocker(reported))

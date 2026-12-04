@@ -76,7 +76,7 @@ class EosTarget(Eos, Target):
 
         # A suffix, not strip()'s character set: that also ate any of
         # '(engineering build)' from either end of the version itself.
-        return results['version'].removesuffix('(engineering build)').strip()
+        return results['version'].strip().removesuffix('(engineering build)').strip()
 
 
 

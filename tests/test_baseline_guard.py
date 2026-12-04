@@ -62,6 +62,8 @@ def test_an_unannounced_rewrite_is_denied(command):
     'ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright --writebaseline',
     'env ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright --writebaseline',
     'export ALLOW_BASELINE_WRITE=1; venv/bin/basedpyright --writebaseline',
+    "ALLOW_BASELINE_WRITE='1' venv/bin/python tests/test_types.py --write-baseline",
+    'ALLOW_BASELINE_WRITE="1" venv/bin/python tests/test_types.py --write-baseline',
     "env 'ALLOW_BASELINE_WRITE=1' venv/bin/basedpyright --writebaseline",
     'bash -c "ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright --writebaseline"',
     'ALLOW_BASELINE_WRITE=1 venv/bin/basedpyright \\\n  --writebaseline',
@@ -130,3 +132,12 @@ def test_a_failed_rewrite_is_reported_as_one(monkeypatch):
     monkeypatch.setattr(test_types, 'basedpyright', lambda *a, **k: subprocess.CompletedProcess(
         a, 1, stdout='', stderr='No module named basedpyright'))
     assert test_types.write_baseline() == 1
+
+
+def test_a_rewrite_after_a_notice_is_reported_as_done(monkeypatch):
+    """basedpyright may print a notice before its `updated` line."""
+    import test_types
+    monkeypatch.setattr(test_types, 'basedpyright', lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, stdout='a newer version is available\nupdated ./.basedpyright/baseline.json with 1 errors\n',
+        stderr=''))
+    assert test_types.write_baseline() == 0

@@ -3,7 +3,7 @@
 Status: active
 Strand: Engineering
 Updated: 2026-12-03
-Next: S5 (operator), after about a week of gate runs: review S3b, S7 and S8, then close the plan or pick a follow-up.
+Next: S5, **Operator:** from 2026-12-11 (a week of gate runs), review S3b, S7 and S8, then close the plan or pick a follow-up.
 Blocked on: none
 Done when: the suite (and so the hooks, bootstrap and hosted workflow) runs ruff and a read-only basedpyright check; no new lint finding or type diagnostic can land; the crash-shaped diagnostics outside `tests/` have been triaged; and an agent cannot grandfather new diagnostics with `--writebaseline` without saying so.
 
@@ -329,7 +329,10 @@ failure.
 
 From S8's review:
 - A defaulted monitor on the broadcast address (`10.10.0.5/29`) is refused,
-  like one outside the subnet.
+  like one outside the subnet. This also refuses a /31 or /32 that gives only
+  `--target-local-address`, because the default monitor then lands outside
+  it. That is intended: such a run could not attach the monitor anyway. It
+  must give `--monitor-local-address` too.
 - `bench -t openbgp -f` with a scenario `policy:` is refused before the
   teardown.
 - The hook accepts `export ALLOW_BASELINE_WRITE=1;` and quoted forms.

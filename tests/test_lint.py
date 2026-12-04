@@ -2,7 +2,8 @@
 hosted workflow all enforce it without a separate step.
 
 The scope is ruff.toml's: pyflakes (unused or undefined names, dead
-assignments) and syntax errors only. Only tracked files are linted, so an
+assignments), syntax errors, stale `noqa` comments, and bugbear B005, B017 and
+B026. Only tracked files are linted, so an
 untracked scratch script cannot block a commit it is not part of.
 '''
 import subprocess

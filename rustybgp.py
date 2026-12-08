@@ -139,7 +139,7 @@ FROM {base_image} AS rust_builder
 RUN apt-get update && apt-get install -qy {packages}
 RUN rustup component add rustfmt
 RUN git clone https://github.com/osrg/rustybgp.git && cd rustybgp && git checkout {ref}
-RUN cd rustybgp && {patch} && cargo build --release && cp target/release/rustybgpd /root
+RUN cd rustybgp && {patch} && cargo build --release && cp target/release/rustybgpd /root && cp Cargo.lock /root/rustybgp-Cargo.lock
 RUN wget https://github.com/osrg/gobgp/releases/download/v{gobgp_version}/gobgp_{gobgp_version}_linux_amd64.tar.gz
 RUN tar xzf gobgp_*.tar.gz
 RUN cp gobgp /root
@@ -149,6 +149,9 @@ FROM {runtime_image}
 WORKDIR /root
 COPY --from=rust_builder /root/rustybgpd ./
 COPY --from=rust_builder /root/gobgp ./
+# Upstream ships no Cargo.lock, so the same sha can build a different binary
+# later. Keep the lock this build resolved (routing program decision 0016).
+COPY --from=rust_builder /root/rustybgp-Cargo.lock /usr/local/share/rustybgp/Cargo.lock
 '''.format(**v)
         super(RustyBGP, cls).build_image(force, tag, nocache=nocache)
 

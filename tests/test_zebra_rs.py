@@ -91,6 +91,10 @@ def test_release_recipe_checks_hash_before_extraction_and_never_installs_service
     assert ZebraRS.resolve_ref('v26.11.1') == '26.11.1'
     with pytest.raises(ValueError, match='verified package hashes'):
         ZebraRS.render_dockerfile('26.11.2')
+    newer = ZebraRS.render_dockerfile('26.12.2')
+    assert all(value in newer for value in ZebraRS.RELEASE_HASHES['26.12.2'].values())
+    assert not any(value in newer for value in ZebraRS.RELEASE_HASHES['26.11.1'].values())
+    assert 'download/v26.12.2/zebra-rs_26.12.2-resolute_' in newer
     assert {'zebra-rs', 'vtyctl'} <= contention.BGPERF_PROCESSES
     assert Path(ZebraRS.WAIT_BINARY).name in contention.BGPERF_PROCESSES
     assert 'ln -s /usr/bin/timeout ' + ZebraRS.WAIT_BINARY in recipe

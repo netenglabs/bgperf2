@@ -50,13 +50,22 @@ class ZebraRS(Container):
     IMAGE_REPO = 'bgperf/zebra-rs'
     DAEMON_BINARY = '/usr/bin/zebra-rs'
     WAIT_BINARY = '/usr/local/bin/bgperf-z-wait'
-    VERSIONS = ('26.11.1',)
+    VERSIONS = ('26.11.1', '26.12.2')
     DEFAULT_REF = '26.11.1'
     RUNTIME_IMAGE = 'debian@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2'
-    PACKAGE_HASHES = {
-        'amd64': 'e829f2ebd6a4758d9c9f4560d8d5ecb0de811d8f13dd261c308e03096781b2ee',
-        'arm64': '803a2e9442aa0a9ae13365b42d814e608b1a234733446651d043964309a54af4',
+    # Per release. 26.12.2's are the digests GitHub's release API reports for
+    # the resolute .debs (2026-12-08; the program's daemons.toml pin).
+    RELEASE_HASHES = {
+        '26.11.1': {
+            'amd64': 'e829f2ebd6a4758d9c9f4560d8d5ecb0de811d8f13dd261c308e03096781b2ee',
+            'arm64': '803a2e9442aa0a9ae13365b42d814e608b1a234733446651d043964309a54af4',
+        },
+        '26.12.2': {
+            'amd64': '23344c010ae3270ea4d95448ab759dd43118ea47ac94d5d2235fb50ae9effa90',
+            'arm64': '49267037257ea0c7424185a3c560752f407cada363eeaa0cf60c391aceefe82e',
+        },
     }
+    PACKAGE_HASHES = RELEASE_HASHES[DEFAULT_REF]
 
     @classmethod
     def resolve_ref(cls, version):
@@ -68,9 +77,10 @@ class ZebraRS(Container):
     @classmethod
     def build_image(cls, force=False, tag=None, checkout=None, nocache=False, version=None):
         selected = cls.resolve_ref(checkout or version)
+        hashes = cls.RELEASE_HASHES[selected]
         cls.dockerfile = f'''FROM {cls.RUNTIME_IMAGE}
 RUN apt-get update && apt-get install -qy --no-install-recommends ca-certificates curl iproute2 libpam0g && rm -rf /var/lib/apt/lists/*
-RUN architecture="$(dpkg --print-architecture)" && case "$architecture" in amd64) expected={cls.PACKAGE_HASHES['amd64']} ;; arm64) expected={cls.PACKAGE_HASHES['arm64']} ;; *) exit 1 ;; esac && curl --fail --location "https://github.com/zebra-rs/zebra-rs/releases/download/v{selected}/zebra-rs_{selected}-resolute_${{architecture}}.deb" --output /tmp/zebra-rs.deb && printf '%s  %s\\n' "$expected" /tmp/zebra-rs.deb | sha256sum -c - && dpkg-deb -x /tmp/zebra-rs.deb / && mkdir -p /usr/local/share/bgperf-zebra-rs && mv /tmp/zebra-rs.deb /usr/local/share/bgperf-zebra-rs/package.deb
+RUN architecture="$(dpkg --print-architecture)" && case "$architecture" in amd64) expected={hashes['amd64']} ;; arm64) expected={hashes['arm64']} ;; *) exit 1 ;; esac && curl --fail --location "https://github.com/zebra-rs/zebra-rs/releases/download/v{selected}/zebra-rs_{selected}-resolute_${{architecture}}.deb" --output /tmp/zebra-rs.deb && printf '%s  %s\\n' "$expected" /tmp/zebra-rs.deb | sha256sum -c - && dpkg-deb -x /tmp/zebra-rs.deb / && mkdir -p /usr/local/share/bgperf-zebra-rs && mv /tmp/zebra-rs.deb /usr/local/share/bgperf-zebra-rs/package.deb
 RUN mkdir -p /usr/local/bin && test -x /usr/bin/timeout && ln -s /usr/bin/timeout {cls.WAIT_BINARY} && /usr/bin/zebra-rs --version && /usr/bin/vtyctl --version
 WORKDIR /root
 ENTRYPOINT []

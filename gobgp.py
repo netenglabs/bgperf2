@@ -69,7 +69,11 @@ class GoBGP(Container):
     # Old GoBGP releases need the Go toolchain they were written against;
     # 'golang:latest' stops working eventually, so pin per series when it does.
     BUILD_VARS = {'base_image': 'golang:latest'}
-    VERSION_BUILD_VARS = ()
+    VERSION_BUILD_VARS = (
+        # 4.12.0's go.mod needs go >= 1.25, and GOTOOLCHAIN=local refuses the
+        # local golang:latest when it is a stale 1.24 (2026-12-08).
+        (lambda v: str(v).strip().removeprefix('v').startswith('4.'), {'base_image': 'golang:1.25'}),
+    )
 
     @classmethod
     def build_image(cls, force=False, tag=None, checkout=None, nocache=False, version=None):

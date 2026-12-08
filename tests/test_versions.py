@@ -289,6 +289,12 @@ class TestRenderDockerfile:
         '''
         assert 'git checkout v3.37.0' in GoBGP.render_dockerfile('3.37.0')
 
+    def test_gobgp_4_builds_on_go_1_25(self):
+        '''4.12.0's go.mod needs go >= 1.25; 3.x keeps golang:latest.'''
+        assert GoBGP.render_dockerfile('4.12.0').lstrip().startswith('FROM golang:1.25')
+        assert GoBGP.render_dockerfile('v4.12.0').lstrip().startswith('FROM golang:1.25')
+        assert GoBGP.render_dockerfile('3.37.0').lstrip().startswith('FROM golang:latest')
+
     def test_build_vars_reach_the_recipe(self):
         class Pinned(FRRoutingCompiled):
             VERSION_BUILD_VARS = (('8.', {'ubuntu_version': '20.04'}),)

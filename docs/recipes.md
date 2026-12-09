@@ -539,26 +539,84 @@ explicitly, and ordinary `bench` and existing recipe callers keep 15 seconds.
 A bound above 120 seconds, a new timing policy or a receive-only measurement
 contract would each need a separate design.
 
-## Small Maghemite receive API qualification
+## Maghemite receive testing
 
-For a separately selected synthetic Maghemite case of at most two peers and
-sixteen prefixes, `run --maghemite-receive` adds bounded post-worker imported
-and selected RIB identity receipts. It requires basic diagnostics and keeps
-transit outcomes/assertions unchanged. See the engine-owned
-[readiness contract](plans/maghemite-receive-readiness.md#small-post-worker-qualification-implementation)
-for limits, evidence and timing exclusions. This opt-in does not enable MRT
-receive testing or replace a failed transit result with a receive timing.
+Maghemite cannot run the transit recipe: at the frozen source
+`277f4368d7b6e6c75bf339db132f8de1ac9b019a`, `bgp/src/session.rs:8406` adds
+received routes to the RIB with redistribution disabled, so a transit original
+delivers zero prefixes to the observer and remains a failed transit result.
+Instead, two opt-in modes read the target's loopback admin API (version
+`13.0.0`): `/rib/status/imported` (`full_rib`) and `/rib/status/selected`
+(`loc_rib`), with `?address_family=Ipv4&protocol=Bgp`. The daemon's
+`prefixes_imported`/`prefixes_advertised` counters are never updated in that
+revision and are not used as progress gauges. Neither mode changes a transit
+row or assertion.
 
+### Small receive API qualification
 
-## Separate Maghemite receive loading
+For a synthetic case of at most two peers and sixteen prefixes,
+`run --maghemite-receive` adds a bounded post-worker receipt. It requires basic
+diagnostics. Before replay the worker records the rendered source peer/prefix
+expectation. The parent requires complete generator offerings with zero
+errors/timeouts, rechecks owned immutable container identity before every query,
+and retains configured-ASN neighbour evidence plus two imported/selected snapshot
+pairs one second apart. Requests share the existing twenty-second diagnostics
+budget and retain at most 64 KiB including HTTP framing; the HTTP client's
+8 MiB safety limit is unchanged.
 
-`run --maghemite-loading` selects a separate synthetic receive contract (one or
-two peers, at most 4,096 total prefixes, no filter, basic diagnostics). It retains
-source-bound generator completion and bounded exact imported-RIB observations.
-The independent `work/maghemite-loading.json` receipt reports observed API table
-readiness only after two consecutive exact reads. The generic result remains
-inconclusive, with no transit row or successful transit assertions. This option
-is incompatible with `--maghemite-receive`, `--observer-prefixes` and
-`--pre-replay-gate`. See the [completion and timing contract](plans/maghemite-receive-readiness.md#separate-receive-loading-implementation)
-for the fixed loading, response and polling bounds, resource observations and
-native qualification gates. It does not enable MRT receive execution.
+`work/maghemite-receive.json` holds the qualification status, strict prefix/peer
+identity differences, timestamps, body hashes and bounded raw response
+references. Whole-container cgroup CPU and current/peak memory bracket each
+successful request; these include client and daemon activity, not isolated API
+cost. The pair is sequential, not an atomic cross-table read. A failed transit
+result can carry a passing receipt and remains failed; the receipt has no
+receive-loading or convergence timing.
+
+### Receive loading
+
+`run --maghemite-loading` selects a separate synthetic receive contract: one or
+two peers, at most 4,096 total IPv4 prefixes, no filter, basic diagnostics. It
+refuses MRT and is incompatible with `--maghemite-receive`,
+`--observer-prefixes`, `--pre-replay-gate` and quiet release. It reuses owned
+container setup, generator offering recorders, live health/memory diagnostics,
+role CPU sampling, the parent worker deadline and cleanup.
+
+Release is recorded (monotonic and UTC) immediately before the first sequential
+generator launch; the peer/prefix expectation is written and bound to the recipe
+before that. Complete generator sessions/offerings with zero reported
+errors/timeouts are required; a retired or missing recorder cannot attest
+completion. The generator timestamp is a poll observation, not wire completion.
+
+After generator completion the parent collects configured-ASN neighbours and at
+most eight imported-RIB reads, each with a two-second HTTP timeout, the unchanged
+8 MiB HTTP ceiling and a 2 MiB retained-response ceiling. Every request rechecks
+container identity and retains raw bytes, hash, exact request, HTTP status,
+wall/monotonic intervals and whole-target cgroup brackets. Oversized, malformed,
+unavailable and failed requests are terminal unmeasured observations and are
+never replaced or read as an empty set.
+
+Two consecutive exact imported prefix-and-peer identities at least one second
+apart qualify *observed API table readiness*. A changed or inexact read resets
+confirmation. Release-to-generator-completion, release-to-first-exact-read and
+release-to-confirmation intervals are recorded only when qualification passes;
+they include launch, polling and serialization costs and are not arrival times,
+first-prefix visibility or transit convergence. Eight inexact reads fail loading;
+exhausting the 120-second release-based bound is unmeasured. Selected-table
+identity is not polled in this mode.
+
+`work/maghemite-loading.json` owns the receipt, with
+`receive-generator-events.json`, `receive-generator-health.json` and
+`receive-role-cpu.json` as supporting observations. The generic recipe result is
+deliberately `inconclusive` with no transit row. A parent timeout, interruption,
+health failure or cleanup error can invalidate an otherwise retained loading
+observation. Small native qualification and loading originals up to 4,096
+prefixes have passed.
+
+### Not built: larger receive workloads
+
+MRT or full-table receive loading is not designed. It would need full-table API
+snapshot capacity qualified explicitly (do not silently raise the 8 MiB bound or
+stream a partial snapshot into a passing verdict), and its polling overhead
+measured before choosing a cadence, because frequent full-table reads can cost
+substantial target CPU and memory. The readiness plan was closed on 2026-12-08;
+its full text is in Git history at `2b9b1ba`.

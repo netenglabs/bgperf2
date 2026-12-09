@@ -1,9 +1,14 @@
 # Compare two target selections
 
-The separately approved [four-worker prefix case](plans/prefix-maintainer-workflow.md#approved-normal-comparison-validation--2026-11-04-utc)
-passed all 24 assertions with exact 100-prefix snapshots and verified original
-and rebuilt reports. It qualifies that same-image normal functional path, not
-live staged capture, a changed binary or performance detection.
+Exact-prefix capture is qualified live on both comparison paths (2026-11-04,
+BIRD 2.19.2 target, one peer, 100 synthetic IPv4 host routes, sink observer):
+a four-worker normal A/A comparison passed all 24 assertions, and a two-worker
+[staged](comparison-execution.md) A/A session passed all 12 through actual first
+and final reviews. Every snapshot was exact (100 observed, none missing or
+unexpected) and original and rebuilt reports verified. These are same-image
+functional cases, not changed-binary or performance qualification. Prefix-aware
+localization is qualified by the controlled FRR case in the
+[FRR source workflow](frr-source-workflow.md).
 
 Use one immutable synthetic IPv4 recipe with a BIRD or supplied-image `frr_c`
 target, BIRD generators and sink observer, and two same-adapter

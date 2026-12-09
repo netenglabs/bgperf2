@@ -78,7 +78,17 @@ only when that work is explicitly selected.
 No separate implementation queues are created for these families now. Each
 needs explicit stimuli, completion/failure rules, expected state, role/version
 capabilities, raw evidence and a comparability contract before implementation.
-The [architecture design](architecture-design.md) provides reusable background;
+
+A 2026-11-02 screen of four documented upstream BIRD correctness fixes found
+none the current recipe can witness. Each needed one of these families: a
+session restart followed by route refresh (issue 387), competing same-prefix
+routes with deterministic MED, refeed with ordered update history (a final
+prefix set cannot show redundant obsolete announcements), or a verified overlap
+between a statistics poll and a pending export (issue 436). Upstream-bug
+reproduction therefore waits on these workloads; the screening record is in
+Git history at `2b9b1ba`.
+
+The [architecture design](../architecture-design.md) provides reusable background;
 its example schema is directional, not a ready-to-run workload specification.
 
 The general workload directions originated in the August 2026 engine proposal

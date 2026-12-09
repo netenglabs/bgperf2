@@ -26,6 +26,7 @@ decisions in force are in [engine decisions](decisions.md).
 | --- | --- | --- | --- |
 | [Future testing workloads](plans/future-testing-workloads.md) | paused | When selected, write a scoped design for one family (IPv6, or a later policy phase). | Operator selection of a workload family |
 | [Policy testing engine design](plans/policy-testing-engine-design.md) | phase 1 delivered; later phases not selected | When a later phase is selected, write its scoped design. | Operator selection of a later phase |
+| [Scaled Internet tables from real MRT](plans/scaled-mrt-tables.md) | proposed | Write the offline prefix-replication transform and check it on the frozen ten-view input. | none |
 | [Static checks](plans/static-checks.md) | active | Operator review (S5): S3b's defects, S7's 2% sample rate and S8's rules, after a week of gate runs. | none |
 
 A plan describes proposed or in-progress work. It never documents a supported
